@@ -1,15 +1,16 @@
 import { useState } from 'react';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useApp } from '../lib/contexto.tsx';
 import { registrarConsentimento } from '../lib/dados.ts';
-import { Botao, Cartao, Tela, Texto, Titulo } from '../ui/base.tsx';
+import { Botao, Carregando, Cartao, Tela, Texto, Titulo } from '../ui/base.tsx';
 
 // Termo de consentimento LGPD. TEXTO PROVISÓRIO: precisa ser revisado por um advogado antes do piloto.
 export default function Termo() {
   const app = useApp();
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  if (!app.aluno || !app.config) return null;
+  if (app.carregando) return <Carregando />;
+  if (!app.aluno || !app.config) return <Redirect href="/" />;
 
   async function aceitar() {
     setOcupado(true); setErro(null);

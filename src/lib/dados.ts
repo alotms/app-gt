@@ -14,7 +14,8 @@ export interface Checkin {
 export interface Config { whatsapp: string | null; niveis: RegraNivel[]; lema: string; versao_termo: string }
 /** WhatsApp oficial da GT (o mesmo da landing), sem o 9. A config do treinador pode trocar depois. */
 export const WHATSAPP_GT_PADRAO = '556781092732';
-export type TipoPedido = 'sos' | 'conversa' | 'aula' | 'avaliacao';
+export type TipoPedido = 'sos' | 'conversa' | 'aula' | 'avaliacao' | 'renovacao';
+export interface PagamentoAluno { id: string; data: Data; competencia: Data | null }
 export interface PedidoAluno { id: string; tipo: TipoPedido; opcoes: Record<string, string | string[]>; texto: string | null; status: 'pendente' | 'agendado' | 'resolvido'; criado_em: string }
 export type NovoCheckin = Omit<Checkin, 'data' | 'resposta_coach'>;
 
@@ -40,6 +41,11 @@ function demoInicial() {
     checkins,
     treinos: [] as Data[],
     pedidos: [] as PedidoAluno[],
+    pagamentos: [
+      { id: 'demo-p1', data: somarDias(hoje, -80), competencia: somarDias(hoje, -80) },
+      { id: 'demo-p2', data: somarDias(hoje, -50), competencia: somarDias(hoje, -50) },
+      { id: 'demo-p3', data: somarDias(hoje, -20), competencia: somarDias(hoje, -20) },
+    ] as PagamentoAluno[],
     envios: [
       { id: 'demo-e1', data: somarDias(hoje, -150), peso: 73, observacao: null, status: 'avaliado' as const, resposta_coach: 'Ponto de partida registrado.' },
       { id: 'demo-e2', data: somarDias(hoje, -35), peso: 69.2, observacao: null, status: 'avaliado' as const, resposta_coach: 'Ótima evolução. Novo ajuste de calorias.' },
@@ -277,4 +283,13 @@ export async function meusPedidos(alunoId: string): Promise<PedidoAluno[]> {
     .select('id,tipo,opcoes,texto,status,criado_em').eq('aluno_id', alunoId).order('criado_em', { ascending: false }).limit(20);
   if (error) throw new ErroApp('Não consegui carregar seus pedidos.');
   return (data ?? []) as PedidoAluno[];
+}
+
+/** Pagamentos do próprio aluno (RLS aluno_pagamentos: só os dele). Sem valores na tela: preço é conversa com a equipe. */
+export async function meusPagamentos(alunoId: string): Promise<PagamentoAluno[]> {
+  if (!supabase) return [...demo.pagamentos].reverse();
+  const { data, error } = await supabase.from('pagamentos')
+    .select('id,data,competencia').eq('aluno_id', alunoId).order('data', { ascending: false }).limit(24);
+  if (error) throw new ErroApp('Não consegui carregar seus pagamentos.');
+  return (data ?? []) as PagamentoAluno[];
 }

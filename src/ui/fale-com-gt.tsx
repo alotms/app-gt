@@ -11,7 +11,7 @@ import { Botao, Cartao, Texto, Titulo } from './base.tsx';
 interface Grupo { rotulo: string; opcoes: string[]; multiplo?: boolean }
 interface Definicao { titulo: string; subtitulo: string; descricao: string; nomeMensagem: string; grupos: Grupo[]; urgente?: boolean }
 
-const PEDIDOS: Record<TipoPedido, Definicao> = {
+const PEDIDOS: Record<Exclude<TipoPedido, 'renovacao'>, Definicao> = {
   sos: {
     titulo: 'SOS agora', subtitulo: 'Preciso de ajuda hoje', nomeMensagem: 'SOS', urgente: true,
     descricao: 'Sem julgamento. Conta o que está acontecendo que a gente ajusta hoje. Se for dor, lesão ou doença, siga a orientação do seu médico e avise a equipe.',
@@ -44,12 +44,13 @@ const PEDIDOS: Record<TipoPedido, Definicao> = {
     ],
   },
 };
-const ORDEM: TipoPedido[] = ['sos', 'conversa', 'aula', 'avaliacao'];
+type TipoFale = Exclude<TipoPedido, 'renovacao'>;
+const ORDEM: TipoFale[] = ['sos', 'conversa', 'aula', 'avaliacao'];
 
 export function FaleComGT() {
   const app = useApp();
   const c = app.cores, a = app.aluno, r = app.resumo;
-  const [tipo, setTipo] = useState<TipoPedido | null>(null);
+  const [tipo, setTipo] = useState<TipoFale | null>(null);
   const [sel, setSel] = useState<Record<string, string | string[]>>({});
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -59,7 +60,7 @@ export function FaleComGT() {
 
   const def = tipo ? PEDIDOS[tipo] : null;
 
-  function abrir(t: TipoPedido) { setTipo(t); setSel({}); setTexto(''); setErro(null); setConfirmacao(null); }
+  function abrir(t: TipoFale) { setTipo(t); setSel({}); setTexto(''); setErro(null); setConfirmacao(null); }
   function fechar() { if (!enviando) setTipo(null); }
 
   function alternar(g: Grupo, opcao: string) {

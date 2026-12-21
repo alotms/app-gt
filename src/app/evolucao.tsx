@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useApp } from '../lib/contexto.tsx';
 import { minhasEtapas, meusEnviosFotos, POSES, type EnvioFotos, type EtapaAluno } from '../lib/dados.ts';
 import { FONTES } from '../lib/tema.ts';
@@ -8,7 +8,7 @@ import {
   hojeLocal, diasEntre, segundaDaSemana, media, evolucaoGeral, metricasPorEtapa,
   NOME_OBJETIVO, type CheckinEvolucao, type Data, type MetricaEtapa,
 } from '../regras/regras.ts';
-import { Botao, Cartao, Tela, Texto, Titulo, n1 } from '../ui/base.tsx';
+import { Botao, Carregando, Cartao, Tela, Texto, Titulo, n1 } from '../ui/base.tsx';
 
 const dataBR = (d: Data) => d.split('-').reverse().join('/');
 const kg = (v: number | null) => (v === null ? '—' : `${v > 0 ? '+' : ''}${n1(v)} kg`);
@@ -28,7 +28,8 @@ export default function Evolucao() {
     meusEnviosFotos(app.aluno.id).then(setEnvios).catch(() => {});
   }, [app.aluno?.id]);
 
-  if (!app.aluno) return null;
+  if (app.carregando) return <Carregando />;
+  if (!app.aluno || !app.consentiu) return <Redirect href="/" />;
   const hoje = hojeLocal();
   const checkins: CheckinEvolucao[] = app.checkins;
   const geral = evolucaoGeral(app.aluno.inicio, checkins, hoje);

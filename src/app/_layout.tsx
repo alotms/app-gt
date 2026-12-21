@@ -8,8 +8,8 @@ import { ProvedorApp } from '../lib/contexto.tsx';
 import { Carregando } from '../ui/base.tsx';
 
 export default function Raiz() {
-  const [fontesOk] = useFonts({ BebasNeue_400Regular, Montserrat_400Regular, Montserrat_600SemiBold, Montserrat_700Bold });
-  if (!fontesOk) return <Carregando />;
+  const [fontesOk, erroFontes] = useFonts({ BebasNeue_400Regular, Montserrat_400Regular, Montserrat_600SemiBold, Montserrat_700Bold });
+  if (!fontesOk && !erroFontes) return <Carregando />;
   return (
     <SafeAreaProvider>
       <ProvedorApp>
