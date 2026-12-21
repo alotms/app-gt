@@ -32,7 +32,7 @@ export default function Termo() {
         <Texto forte>Seus direitos</Texto>
         <Texto>Você pode pedir para ver, corrigir ou apagar seus dados a qualquer momento, inclusive pelo próprio app.</Texto>
       </Cartao>
-      <Texto mudo tamanho={12}>Versão do termo: {app.config.versao_termo}</Texto>
+      <Texto mudo tamanho={12}>Versão do termo: {app.config.versao_termo} · texto em rascunho, aguardando revisão do advogado antes do piloto.</Texto>
       <Botao titulo="Li e concordo" onPress={aceitar} ocupado={ocupado} />
       {erro ? <Texto style={{ color: '#ff6b6b' }}>{erro}</Texto> : null}
     </Tela>

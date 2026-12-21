@@ -55,7 +55,7 @@ export default function Configuracoes() {
       <Bloco titulo="Benefícios dos níveis" dica="Um benefício por linha. O que salvar aqui é o que a tela Nível da aluna mostra. Texto atual é o rascunho do protótipo, ainda a confirmar.">
         {NIVEIS.map(id => (
           <Campo key={id} rotulo={`Nível ${nomeNivel(id, 'ela')} / ${nomeNivel(id, 'ele')}`} value={beneficios[id]} multiline
-            style={{ flexBasis: '100%' }}
+            style={{ flexBasis: '100%', width: '100%', flexShrink: 1 }}
             onChangeText={t => { setSalvo(false); setBeneficios(b => ({ ...b, [id]: t })); }} />
         ))}
       </Bloco>

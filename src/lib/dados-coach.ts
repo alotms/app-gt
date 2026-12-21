@@ -298,9 +298,9 @@ export async function lerConfigCoach(): Promise<Config> {
     whatsapp: data.whatsapp || CONFIG_PADRAO.whatsapp,
     mostrar_calorias: data.mostrar_calorias !== false,
     beneficios: {
-      entrada: ben.entrada?.length ? ben.entrada : CONFIG_PADRAO.beneficios.entrada,
-      preto: ben.preto?.length ? ben.preto : CONFIG_PADRAO.beneficios.preto,
-      fosco: ben.fosco?.length ? ben.fosco : CONFIG_PADRAO.beneficios.fosco,
+      entrada: Array.isArray(ben.entrada) ? ben.entrada : CONFIG_PADRAO.beneficios.entrada,
+      preto: Array.isArray(ben.preto) ? ben.preto : CONFIG_PADRAO.beneficios.preto,
+      fosco: Array.isArray(ben.fosco) ? ben.fosco : CONFIG_PADRAO.beneficios.fosco,
     },
   } as Config;
 }

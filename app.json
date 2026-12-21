@@ -41,6 +41,13 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#c25a72",
+          "defaultChannel": "feedback-day"
+        }
       ]
     ],
     "scheme": "appgt",

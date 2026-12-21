@@ -22,7 +22,17 @@ App de identidade e retenção dos alunos da GT Brandt Team: Feedback Day, sequ�
   - **Hoje:** números do dia, pedidos do app, fotos para avaliar, feedbacks sem resposta, risco de cancelar, cobrança e renovação.
   - **Alunos:** busca, filtros (ativos, em risco, em atraso, renovação, pausados) e cadastro.
   - **Ficha do aluno:** risco com os motivos, nível, convite do app pelo WhatsApp, registro de pagamento, números da evolução, avaliação das fotos com abertura de nova etapa (calorias, macros e foco do treino), linha do tempo com as métricas de cada etapa, resposta aos feedbacks e pedidos.
-- As abas SOS, Fatura e Nível aparecem como "em construção". Elas são as próximas etapas.
+- **Telas da aluna completas:** Minha evolução (linha do tempo + gráfico), Fale com a GT (4 pedidos com WhatsApp),
+  SOS Anti-Recaída (6 protocolos de 7 dias), Nível, Fatura da Identidade (renovação pelo WhatsApp, sem preços na tela)
+  e Privacidade e lembretes (notificações + LGPD).
+- **Painel do coach completo:** Hoje, Alunos, Cadastro, Ficha, Planos (preços a definir, coach-only),
+  Descontos por aluno e Configurações (WhatsApp, mostrar/ocultar calorias, benefícios dos níveis).
+- **Notificações:** lembretes locais do Feedback Day 2x/semana (dias/horário da aluna, em Privacidade e lembretes),
+  permissão pedida com explicação, token push registrado no banco para push remoto futuro (nenhum envio ainda).
+  Na web é simulação. Push remoto de verdade precisa de development build + projectId do EAS + credenciais APNs/FCM.
+- **LGPD final:** tela de privacidade, exclusão de conta com confirmação forte; no banco real a Edge Function
+  `supabase/functions/excluir-conta` apaga fotos do Storage, dados e login (service_role só lá dentro).
+  Texto do termo/política é rascunho aguardando revisão do advogado.
 
 ## Testar sem servidor (modo demonstração)
 
@@ -39,23 +49,28 @@ npm test           # roda os testes das regras
 
 1. Crie uma conta em supabase.com e um projeto novo, na região São Paulo.
 2. Em **SQL Editor**, cole e rode o arquivo `supabase/migrations/0001_inicial.sql`.
-3. Rode também `0003_fotos.sql` e `0004_etapas.sql`, nessa ordem.
+3. Rode também `0003_fotos.sql`, `0004_etapas.sql`, `0005_sos.sql`, `0006_planos_descontos_config.sql`
+   e `0007_notificacoes_lgpd.sql`, nessa ordem.
 4. Em **Authentication > Users**, crie o login do Gabriel e o da Thaila. Depois troque os e-mails no arquivo `0002_coaches.sql` e rode esse arquivo também.
 5. Em **Authentication > Email Templates > Magic Link**, inclua `{{ .Token }}` no texto. É assim que o e-mail passa a mostrar o código de 6 dígitos.
 6. Copie `.env.exemplo` para `.env` e preencha (inclua `EXPO_PUBLIC_APP_URL` com o endereço do app na web, usado nos links de convite) com os dados de **Project Settings > API**: a URL do projeto e a chave `anon public`. Nunca use a chave `service_role` no app.
-7. Rode `npm start` de novo. O app sai do modo demonstração.
+7. Publique a Edge Function de exclusão: `supabase functions deploy excluir-conta`
+   (ela usa as variáveis SUPABASE_URL, SUPABASE_ANON_KEY e SUPABASE_SERVICE_ROLE_KEY do próprio Supabase).
+8. Rode `npm start` de novo. O app sai do modo demonstração.
 
 Para testar um aluno de verdade, cadastre o aluno na tabela `alunos` e crie um convite na tabela `convites`. Depois abra no celular o link `appgt://convite/<token>`. O painel do coach, que vai fazer isso com um botão, entra numa próxima etapa.
 
-## Próximas etapas (na ordem)
+## O que falta (depende de contas e decisões, não de código)
 
-1. Tela "Minha evolução" no app real (a mesma do protótipo, lendo etapas, check-ins e fotos do banco)
-2. Início: bloco "Fale com a GT" (4 botões de WhatsApp)
-3. Níveis e Fatura
-4. SOS e pedidos
-5. Notificações
-6. LGPD: texto final revisado por advogado, política de privacidade e botão de excluir conta (que também precisa apagar as fotos do Storage, via Edge Function)
-7. Publicação nas lojas com EAS (precisa das contas da Apple e do Google)
+1. Conta Supabase (região São Paulo), rodar migrations 0001–0007, e-mails reais em `0002_coaches.sql`,
+   publicar a Edge Function `excluir-conta` e preencher o `.env` (URL + chave anon).
+2. Confirmar com Gabriel/Thaila: preços dos planos, benefícios dos níveis, WhatsApp oficial,
+   nome do app e domínio próprio.
+3. Revisão do advogado: termo de consentimento e política de privacidade finais.
+4. Push remoto: projeto EAS (projectId), development build, credenciais APNs (Apple) e FCM (Google);
+   só então ligar o envio usando os tokens da tabela `tokens_push`. Nada é enviado sem aprovação do Gabriel.
+5. Publicação nas lojas com EAS (contas Apple/Google, D-U-N-S) e piloto com 10–15 alunos
+   (critério: 70% com 2 Feedback Days/semana e nenhum erro bloqueante).
 
 ## Estrutura
 

@@ -145,10 +145,10 @@ export function Chips<T extends string>({ opcoes, valor, onChange, rotulos }: { 
 export function Campo({ rotulo, style, ...props }: TextInputProps & { rotulo: string; style?: ViewStyle }) {
   const { cores } = useApp();
   return (
-    <View style={[{ gap: 6, flexGrow: 1, flexBasis: 200 }, style]}>
+    <View style={[{ gap: 6, flexGrow: 1, flexBasis: 200, minWidth: 0, maxWidth: '100%' }, style]}>
       <Texto forte tamanho={14}>{rotulo}</Texto>
       <TextInput placeholderTextColor={cores.mudo} accessibilityLabel={rotulo} {...props}
-        style={{ backgroundColor: cores.cartao2, borderColor: cores.linha, borderWidth: 1, borderRadius: 12, minHeight: 48, paddingHorizontal: 12, paddingTop: props.multiline ? 12 : 0, color: cores.texto, fontFamily: FONTES.texto, fontSize: 16, textAlignVertical: props.multiline ? 'top' : 'center' }} />
+        style={{ width: '100%', maxWidth: '100%', backgroundColor: cores.cartao2, borderColor: cores.linha, borderWidth: 1, borderRadius: 12, minHeight: props.multiline ? 96 : 48, maxHeight: props.multiline ? 160 : undefined, paddingHorizontal: 12, paddingTop: props.multiline ? 12 : 0, color: cores.texto, fontFamily: FONTES.texto, fontSize: 16, textAlignVertical: props.multiline ? 'top' : 'center' }} />
     </View>
   );
 }

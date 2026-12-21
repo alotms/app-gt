@@ -84,6 +84,8 @@ export default function Inicio() {
       <Botao titulo={treinouHoje ? 'Treino de hoje marcado' : 'Treinei hoje'} tipo={treinouHoje ? 'secundario' : 'principal'} onPress={treinei} ocupado={ocupado} desativado={treinouHoje} />
       {aviso ? <Texto mudo tamanho={14}>{aviso}</Texto> : null}
 
+      <Botao titulo="Privacidade e lembretes" tipo="secundario" onPress={() => router.push('/privacidade')} />
+
       <Titulo tamanho={30} cor={c.mudo}>{app.config?.lema ?? 'Um dia sim. Dois nunca.'}</Titulo>
 
       {MODO_DEMO && <Botao titulo={a.tema === 'ela' ? 'Demonstração: ver tema Ele' : 'Demonstração: ver tema Ela'} tipo="secundario" onPress={async () => { demoTrocarTema(); await app.recarregar(); }} />}

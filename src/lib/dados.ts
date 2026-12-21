@@ -60,6 +60,8 @@ function demoInicial() {
       { id: 'demo-d2', aluno_id: 'a4', tipo: 'rs' as const, valor: 50, motivo: 'Indicação', obs: 'Indicou 2 amigas', validade: somarDias(hoje, 40) },
     ] as DescontoAluno[],
     protocolosSos: [] as ProtocoloSos[],
+    prefsNotificacao: { ativo: true, dias: [2, 5], hora: 19, minuto: 0 } as PreferenciasNotificacao,
+    tokenPush: null as string | null,
     pagamentos: [
       { id: 'demo-p1', data: somarDias(hoje, -80), competencia: somarDias(hoje, -80) },
       { id: 'demo-p2', data: somarDias(hoje, -50), competencia: somarDias(hoje, -50) },
@@ -138,9 +140,9 @@ export async function minhaConfig(treinadorId: string): Promise<Config> {
     whatsapp: data.whatsapp || WHATSAPP_GT_PADRAO,
     mostrar_calorias: data.mostrar_calorias !== false,
     beneficios: {
-      entrada: ben.entrada?.length ? ben.entrada : BENEFICIOS_RASCUNHO.entrada,
-      preto: ben.preto?.length ? ben.preto : BENEFICIOS_RASCUNHO.preto,
-      fosco: ben.fosco?.length ? ben.fosco : BENEFICIOS_RASCUNHO.fosco,
+      entrada: Array.isArray(ben.entrada) ? ben.entrada : BENEFICIOS_RASCUNHO.entrada,
+      preto: Array.isArray(ben.preto) ? ben.preto : BENEFICIOS_RASCUNHO.preto,
+      fosco: Array.isArray(ben.fosco) ? ben.fosco : BENEFICIOS_RASCUNHO.fosco,
     },
   } as Config;
 }
@@ -386,4 +388,52 @@ export async function alternarDiaSos(aluno: Aluno, protocolo: ProtocoloSos, dia:
     .select('id,cenario,inicio,dias_feitos,concluido_em,criado_em').single();
   if (error || !data) throw new ErroApp('Não consegui salvar o dia. Verifique a internet e tente de novo.');
   return data as ProtocoloSos;
+}
+
+// ---------- Notificações e LGPD ----------
+/** dias: 1=domingo ... 7=sábado (padrão do Expo Notifications). Padrão: segunda e quinta, 19h. */
+export interface PreferenciasNotificacao { ativo: boolean; dias: number[]; hora: number; minuto: number }
+export const PREFS_NOTIFICACAO_PADRAO: PreferenciasNotificacao = { ativo: true, dias: [2, 5], hora: 19, minuto: 0 };
+
+export async function minhasPreferenciasNotificacao(alunoId: string): Promise<PreferenciasNotificacao> {
+  if (!supabase) return { ...demo.prefsNotificacao, dias: [...demo.prefsNotificacao.dias] };
+  const { data } = await supabase.from('preferencias_notificacao')
+    .select('ativo,dias,hora,minuto').eq('aluno_id', alunoId).maybeSingle();
+  return data ? (data as PreferenciasNotificacao) : PREFS_NOTIFICACAO_PADRAO;
+}
+
+export async function salvarPreferenciasNotificacao(aluno: Aluno, prefs: PreferenciasNotificacao): Promise<void> {
+  if (!supabase) { demo.prefsNotificacao = { ...prefs, dias: [...prefs.dias] }; return; }
+  const { error } = await supabase.from('preferencias_notificacao').upsert(
+    { aluno_id: aluno.id, treinador_id: aluno.treinador_id, ...prefs, atualizado_em: new Date().toISOString() },
+    { onConflict: 'aluno_id' },
+  );
+  if (error) throw new ErroApp('Não consegui salvar os lembretes. Confira se a migration 0007 já rodou no Supabase.');
+}
+
+/** Token push do aparelho (para push remoto futuro; nenhum envio é feito agora). */
+export async function registrarTokenPush(aluno: Aluno, token: string, plataforma: string): Promise<void> {
+  if (!supabase) { demo.tokenPush = token; return; }
+  const { error } = await supabase.from('tokens_push').upsert(
+    { aluno_id: aluno.id, treinador_id: aluno.treinador_id, token, plataforma, atualizado_em: new Date().toISOString() },
+    { onConflict: 'token' },
+  );
+  if (error) throw new ErroApp('Não consegui registrar este aparelho para notificações.');
+}
+
+/**
+ * Excluir conta e dados (LGPD). No banco real chama a Edge Function `excluir-conta`,
+ * que apaga as fotos do Storage e os dados com service_role (só lá dentro).
+ * No demo, simula: limpa a sessão e volta para a entrada.
+ */
+export async function excluirMinhaConta(): Promise<void> {
+  if (!supabase) {
+    demo.logado = false; demo.coach = false; demo.consentiu = false;
+    demo.checkins = []; demo.treinos = []; demo.pedidos = []; demo.envios = [];
+    demo.protocolosSos = []; demo.tokenPush = null;
+    return;
+  }
+  const { error } = await supabase.functions.invoke('excluir-conta', { body: { confirmar: 'EXCLUIR' } });
+  if (error) throw new ErroApp('Não consegui excluir agora. Tente de novo ou fale com a equipe pelo WhatsApp.');
+  await supabase.auth.signOut().catch(() => undefined);
 }
