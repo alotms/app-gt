@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "App GT",
+    "slug": "app-gt",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "br.com.gtbrandt.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0b0b0b",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "br.com.gtbrandt.app"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O App GT usa suas fotos para você enviar as fotos de avaliação à equipe GT.",
+          "cameraPermission": "O App GT usa a câmera para você tirar as fotos de avaliação."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "O App GT usa a câmera para você tirar as fotos de avaliação com a foto guia.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "scheme": "appgt",
+    "backgroundColor": "#0b0b0b",
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

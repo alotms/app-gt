@@ -1,0 +1,10 @@
+{
+  "buildCommand": "node scripts/preparar-assets.js && npx expo export --platform web",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
