@@ -17,6 +17,8 @@ export const WHATSAPP_GT_PADRAO = '556781092732';
 export type TipoPedido = 'sos' | 'conversa' | 'aula' | 'avaliacao' | 'renovacao';
 export interface PagamentoAluno { id: string; data: Data; competencia: Data | null }
 export interface PedidoAluno { id: string; tipo: TipoPedido; opcoes: Record<string, string | string[]>; texto: string | null; status: 'pendente' | 'agendado' | 'resolvido'; criado_em: string }
+export type CenarioSos = 'viagem' | 'festa' | 'tpm' | 'corrida' | 'doente' | 'ansiedade';
+export interface ProtocoloSos { id: string; cenario: CenarioSos; inicio: Data; dias_feitos: number[]; concluido_em: string | null; criado_em: string }
 export type NovoCheckin = Omit<Checkin, 'data' | 'resposta_coach'>;
 
 export class ErroApp extends Error {}
@@ -41,6 +43,7 @@ function demoInicial() {
     checkins,
     treinos: [] as Data[],
     pedidos: [] as PedidoAluno[],
+    protocolosSos: [] as ProtocoloSos[],
     pagamentos: [
       { id: 'demo-p1', data: somarDias(hoje, -80), competencia: somarDias(hoje, -80) },
       { id: 'demo-p2', data: somarDias(hoje, -50), competencia: somarDias(hoje, -50) },
@@ -292,4 +295,47 @@ export async function meusPagamentos(alunoId: string): Promise<PagamentoAluno[]>
     .select('id,data,competencia').eq('aluno_id', alunoId).order('data', { ascending: false }).limit(24);
   if (error) throw new ErroApp('Não consegui carregar seus pagamentos.');
   return (data ?? []) as PagamentoAluno[];
+}
+
+// ---------- SOS Anti-Recaída: protocolos de 7 dias ----------
+export async function meusProtocolosSos(alunoId: string): Promise<ProtocoloSos[]> {
+  if (!supabase) return [...demo.protocolosSos].reverse();
+  const { data, error } = await supabase.from('protocolos_sos')
+    .select('id,cenario,inicio,dias_feitos,concluido_em,criado_em').eq('aluno_id', alunoId)
+    .order('criado_em', { ascending: false }).limit(12);
+  if (error) throw new ErroApp('Não consegui carregar seu protocolo SOS.');
+  return (data ?? []) as ProtocoloSos[];
+}
+
+export async function iniciarProtocoloSos(aluno: Aluno, cenario: CenarioSos): Promise<ProtocoloSos> {
+  const inicio = hojeLocal();
+  if (!supabase) {
+    const p: ProtocoloSos = { id: novoId(), cenario, inicio, dias_feitos: [], concluido_em: null, criado_em: new Date().toISOString() };
+    demo.protocolosSos.push(p);
+    return p;
+  }
+  const { data, error } = await supabase.from('protocolos_sos')
+    .insert({ treinador_id: aluno.treinador_id, aluno_id: aluno.id, cenario, inicio })
+    .select('id,cenario,inicio,dias_feitos,concluido_em,criado_em').single();
+  if (error || !data) throw new ErroApp('Não consegui começar o protocolo. Verifique a internet e tente de novo.');
+  return data as ProtocoloSos;
+}
+
+/** Marca/desmarca um dia (1 a 7). Com os 7 dias feitos, o protocolo conclui. */
+export async function alternarDiaSos(aluno: Aluno, protocolo: ProtocoloSos, dia: number): Promise<ProtocoloSos> {
+  const feitos = protocolo.dias_feitos.includes(dia)
+    ? protocolo.dias_feitos.filter(d => d !== dia)
+    : [...protocolo.dias_feitos, dia].sort((x, y) => x - y);
+  const concluido = feitos.length >= 7 ? new Date().toISOString() : null;
+  if (!supabase) {
+    const p = demo.protocolosSos.find(x => x.id === protocolo.id);
+    if (p) { p.dias_feitos = feitos; p.concluido_em = concluido; return { ...p }; }
+    return { ...protocolo, dias_feitos: feitos, concluido_em: concluido };
+  }
+  const { data, error } = await supabase.from('protocolos_sos')
+    .update({ dias_feitos: feitos, concluido_em: concluido })
+    .eq('id', protocolo.id).eq('aluno_id', aluno.id)
+    .select('id,cenario,inicio,dias_feitos,concluido_em,criado_em').single();
+  if (error || !data) throw new ErroApp('Não consegui salvar o dia. Verifique a internet e tente de novo.');
+  return data as ProtocoloSos;
 }
