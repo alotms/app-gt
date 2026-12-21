@@ -5,7 +5,7 @@ import { useApp } from '../../lib/contexto.tsx';
 import { marcarTreinoHoje, demoTrocarTema } from '../../lib/dados.ts';
 import { MODO_DEMO } from '../../lib/supabase.ts';
 import { hojeLocal, primeiroNome } from '../../regras/regras.ts';
-import { Botao, Cartao, SeloNivel, Tela, Texto, Titulo } from '../../ui/base.tsx';
+import { Botao, Cartao, SeloNivel, Tela, Texto, Titulo, Carregando } from '../../ui/base.tsx';
 import { FaleComGT } from '../../ui/fale-com-gt.tsx';
 
 export default function Inicio() {
@@ -13,7 +13,7 @@ export default function Inicio() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const r = app.resumo, a = app.aluno, c = app.cores;
-  if (!r || !a) return null;
+  if (!r || !a) return <Carregando />;
 
   const treinouHoje = app.treinos.includes(hojeLocal());
   const p = r.proximo;

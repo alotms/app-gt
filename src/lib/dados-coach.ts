@@ -3,7 +3,7 @@
 // Sem ele, roda com alunas de exemplo em memória.
 import * as Linking from 'expo-linking';
 import { supabase } from './supabase.ts';
-import type { Pose } from './dados.ts';
+import { demoConfig, demoSalvarConfig, demoDescontos, demoSalvarDescontos, CONFIG_PADRAO, type Config, type DescontoAluno, type Pose } from './dados.ts';
 import {
   hojeLocal, somarDias, somarMeses, proximoVencimento, DURACAO_MESES,
   type Data, type Plano, type Tema, type Etapa, type Objetivo,
@@ -22,7 +22,27 @@ export interface EnvioCoach {
 export interface Pedido { id: string; aluno_id: string; tipo: 'sos' | 'conversa' | 'aula' | 'avaliacao' | 'renovacao'; opcoes: Record<string, unknown>; texto: string | null; status: 'pendente' | 'agendado' | 'resolvido'; criado_em: string }
 export interface EtapaCoach extends Etapa { aluno_id: string; nota_para_aluno?: string | null }
 
-export interface Panorama { alunos: AlunoCoach[]; checkins: CheckinCoach[]; envios: EnvioCoach[]; pedidos: Pedido[] }
+export interface Panorama { alunos: AlunoCoach[]; checkins: CheckinCoach[]; envios: EnvioCoach[]; pedidos: Pedido[]; descontos: DescontoAluno[] }
+export interface PlanoConfig { plano: Plano; valor_vista: number | null; parcelas: number | null; valor_parcela: number | null; aparece_renovacao: boolean }
+export const PLANOS_ORDEM: Plano[] = ['mensal', 'trimestral', 'semestral', 'anual', 'presencial'];
+export const NOME_PLANO: Record<Plano, string> = { mensal: 'Mensal', trimestral: 'Trimestral', semestral: 'Semestral', anual: 'Anual', presencial: 'Presencial' };
+/** Planos sem nenhum preço pré-preenchido: campo vazio = a definir pela equipe. */
+export const planosPadrao = (): PlanoConfig[] => PLANOS_ORDEM.map(plano => ({
+  plano, valor_vista: null, parcelas: null, valor_parcela: null, aparece_renovacao: plano !== 'presencial',
+}));
+let demoPlanos: PlanoConfig[] = planosPadrao();
+
+/** Desconto vigente hoje? (validade vazia = sem prazo) */
+export function descontoAtivo(d: DescontoAluno | undefined, hoje: Data = hojeLocal()): d is DescontoAluno {
+  return !!d && (!d.validade || d.validade >= hoje);
+}
+/** Valor mensal já com o desconto vigente. Vale na receita, na cobrança e na renovação. */
+export function valorEfetivo(aluno: AlunoCoach, descontos: DescontoAluno[], hoje: Data = hojeLocal()): number {
+  const d = descontos.find(x => x.aluno_id === aluno.id);
+  if (!descontoAtivo(d, hoje)) return aluno.valor_mensal;
+  const v = d.tipo === 'pct' ? aluno.valor_mensal * (1 - d.valor / 100) : aluno.valor_mensal - d.valor;
+  return Math.max(0, Math.round(v * 100) / 100);
+}
 export interface Ficha { aluno: AlunoCoach; checkins: CheckinCoach[]; envios: EnvioCoach[]; etapas: EtapaCoach[]; pedidos: Pedido[] }
 export type NovoAluno = Omit<AlunoCoach, 'id' | 'treinador_id' | 'user_id'>;
 export type NovaEtapa = Omit<EtapaCoach, 'id' | 'aluno_id'>;
@@ -92,18 +112,20 @@ const deEnvio = (r: LinhaEnvio): EnvioCoach => ({ id: r.id, aluno_id: r.aluno_id
 export async function panorama(): Promise<Panorama> {
   if (!supabase) {
     const desde = somarDias(hojeLocal(), -60);
-    return { alunos: [...demo.alunos], checkins: demo.checkins.filter(c => c.data >= desde), envios: demo.envios.filter(e => e.status === 'pendente'), pedidos: demo.pedidos.filter(p => p.status !== 'resolvido') };
+    return { alunos: [...demo.alunos], checkins: demo.checkins.filter(c => c.data >= desde), envios: demo.envios.filter(e => e.status === 'pendente'), pedidos: demo.pedidos.filter(p => p.status !== 'resolvido'), descontos: demoDescontos() };
   }
   const desde = somarDias(hojeLocal(), -60);
-  const [a, c, e, p] = await Promise.all([
+  const [a, c, e, p, ds] = await Promise.all([
     supabase.from('alunos').select(COLS_ALUNO).order('nome'),
     supabase.from('checkins').select(COLS_CK).gte('data', desde).order('data', { ascending: false }),
     supabase.from('envios_fotos').select('id,aluno_id,data,peso,observacao,status,resposta_coach,foto_frente,foto_lado,foto_costas').eq('status', 'pendente').order('criado_em'),
     supabase.from('pedidos').select('id,aluno_id,tipo,opcoes,texto,status,criado_em').neq('status', 'resolvido').order('criado_em'),
+    supabase.from('descontos_aluno').select('id,aluno_id,tipo,valor,motivo,obs,validade'),
   ]);
   const erro = a.error || c.error || e.error || p.error;
   if (erro) throw new ErroCoach('Não consegui carregar o painel. Verifique a internet.');
-  return { alunos: a.data as AlunoCoach[], checkins: c.data as CheckinCoach[], envios: (e.data as LinhaEnvio[]).map(deEnvio), pedidos: p.data as Pedido[] };
+  // ds pode falhar se o 0006 ainda não rodou: painel abre sem descontos em vez de travar.
+  return { alunos: a.data as AlunoCoach[], checkins: c.data as CheckinCoach[], envios: (e.data as LinhaEnvio[]).map(deEnvio), pedidos: p.data as Pedido[], descontos: (ds.data ?? []) as DescontoAluno[] };
 }
 
 /** Ficha completa de um aluno, com links temporários (1 hora) para as fotos. */
@@ -219,3 +241,80 @@ export async function mudarPedido(pedidoId: string, status: Pedido['status']): P
 }
 
 export const OBJETIVOS: Objetivo[] = ['deficit', 'manutencao', 'ganho', 'recomposicao'];
+
+
+// ---------- Planos, Descontos e Configurações ----------
+export async function lerPlanos(): Promise<PlanoConfig[]> {
+  if (!supabase) return demoPlanos.map(x => ({ ...x }));
+  const { data, error } = await supabase.from('planos_config')
+    .select('plano,valor_vista,parcelas,valor_parcela,aparece_renovacao');
+  if (error) throw new ErroCoach('Não consegui carregar os planos. Confira se a migration 0006 já rodou no Supabase.');
+  const mapa = new Map((data ?? []).map((r: PlanoConfig) => [r.plano, r]));
+  return planosPadrao().map(p => mapa.get(p.plano) ?? p);
+}
+
+export async function salvarPlanos(planos: PlanoConfig[]): Promise<void> {
+  if (!supabase) { demoPlanos = planos.map(x => ({ ...x })); return; }
+  const treinador = await treinadorDoCoach();
+  const { error } = await supabase.from('planos_config').upsert(
+    planos.map(p => ({ ...p, treinador_id: treinador, atualizado_em: new Date().toISOString() })),
+    { onConflict: 'treinador_id,plano' },
+  );
+  if (error) throw new ErroCoach('Não consegui salvar os planos.');
+}
+
+export async function salvarDesconto(d: Omit<DescontoAluno, 'id'>): Promise<void> {
+  if (!(d.valor > 0)) throw new ErroCoach('Informe um valor de desconto maior que zero.');
+  if (d.tipo === 'pct' && d.valor > 100) throw new ErroCoach('Desconto em % não passa de 100.');
+  if (!supabase) {
+    const lista = demoDescontos().filter(x => x.aluno_id !== d.aluno_id);
+    lista.push({ ...d, id: id() });
+    demoSalvarDescontos(lista);
+    return;
+  }
+  const { error } = await supabase.from('descontos_aluno').upsert(
+    { ...d, treinador_id: await treinadorDoCoach(), atualizado_em: new Date().toISOString() },
+    { onConflict: 'aluno_id' },
+  );
+  if (error) throw new ErroCoach('Não consegui salvar o desconto.');
+}
+
+export async function removerDesconto(alunoId: string): Promise<void> {
+  if (!supabase) { demoSalvarDescontos(demoDescontos().filter(x => x.aluno_id !== alunoId)); return; }
+  const { error } = await supabase.from('descontos_aluno').delete().eq('aluno_id', alunoId);
+  if (error) throw new ErroCoach('Não consegui remover o desconto.');
+}
+
+export async function lerConfigCoach(): Promise<Config> {
+  if (!supabase) return demoConfig();
+  const treinador = await treinadorDoCoach();
+  const { data, error } = await supabase.from('config_treinador')
+    .select('whatsapp,niveis,lema,versao_termo,mostrar_calorias,beneficios').eq('treinador_id', treinador).maybeSingle();
+  if (error) throw new ErroCoach('Não consegui carregar as configurações. Confira se a migration 0006 já rodou no Supabase.');
+  if (!data) return CONFIG_PADRAO;
+  const ben = (data.beneficios ?? {}) as Partial<Config['beneficios']>;
+  return {
+    ...CONFIG_PADRAO, ...data,
+    whatsapp: data.whatsapp || CONFIG_PADRAO.whatsapp,
+    mostrar_calorias: data.mostrar_calorias !== false,
+    beneficios: {
+      entrada: ben.entrada?.length ? ben.entrada : CONFIG_PADRAO.beneficios.entrada,
+      preto: ben.preto?.length ? ben.preto : CONFIG_PADRAO.beneficios.preto,
+      fosco: ben.fosco?.length ? ben.fosco : CONFIG_PADRAO.beneficios.fosco,
+    },
+  } as Config;
+}
+
+export async function salvarConfigCoach(c: Config): Promise<void> {
+  const whatsapp = (c.whatsapp ?? '').replace(/\D/g, '');
+  if (whatsapp && (whatsapp.length < 12 || whatsapp.length > 13)) {
+    throw new ErroCoach('WhatsApp precisa ter DDI + DDD + número, só dígitos (ex.: 556781092732).');
+  }
+  const limpa: Config = { ...c, whatsapp: whatsapp || null, lema: c.lema.trim() || CONFIG_PADRAO.lema, versao_termo: c.versao_termo.trim() || CONFIG_PADRAO.versao_termo };
+  if (!supabase) { demoSalvarConfig(limpa); return; }
+  const { error } = await supabase.from('config_treinador').update({
+    whatsapp: limpa.whatsapp, lema: limpa.lema, versao_termo: limpa.versao_termo,
+    mostrar_calorias: limpa.mostrar_calorias, beneficios: limpa.beneficios,
+  }).eq('treinador_id', await treinadorDoCoach());
+  if (error) throw new ErroCoach('Não consegui salvar as configurações.');
+}

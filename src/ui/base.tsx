@@ -64,7 +64,12 @@ export function SeloNivel({ id, nome }: { id: string; nome: string }) {
 }
 
 export function Carregando() {
-  return <View style={{ flex: 1, backgroundColor: '#0b0b0b', alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color="#c25a72" /></View>;
+  return (
+    <View style={{ flex: 1, backgroundColor: '#0b0b0b', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }}>
+      <ActivityIndicator color="#c25a72" size="large" />
+      <Text style={{ fontFamily: FONTES.texto, fontSize: 15, color: '#9d9898' }}>Carregando…</Text>
+    </View>
+  );
 }
 
 export const n1 = (x: number | null) => (x == null ? '—' : x.toFixed(1).replace('.', ','));

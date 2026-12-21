@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '../../lib/contexto.tsx';
-import { meusPagamentos, registrarPedido, WHATSAPP_GT_PADRAO, type PagamentoAluno } from '../../lib/dados.ts';
+import { meuDesconto, meusPagamentos, registrarPedido, WHATSAPP_GT_PADRAO, type DescontoAluno, type PagamentoAluno } from '../../lib/dados.ts';
 import { DURACAO_MESES, diasEntre, etapaDaRegua, linkWhatsApp, primeiroNome, type Data, type Plano } from '../../regras/regras.ts';
-import { Botao, Cartao, SeloNivel, Tela, Texto, Titulo, n1 } from '../../ui/base.tsx';
+import { Botao, Carregando, Cartao, SeloNivel, Tela, Texto, Titulo, n1 } from '../../ui/base.tsx';
 
 // Fatura da Identidade: o que a aluna construiu no ciclo + plano, vencimento e renovação.
 // Sem pagamento no app e sem preços: valores são conversa com a equipe no WhatsApp.
@@ -30,6 +30,7 @@ export default function TelaFatura() {
   const app = useApp();
   const r = app.resumo, a = app.aluno, c = app.cores;
   const [pagamentos, setPagamentos] = useState<PagamentoAluno[]>([]);
+  const [desconto, setDesconto] = useState<DescontoAluno | null>(null);
   const [escolhido, setEscolhido] = useState<Plano | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -37,9 +38,10 @@ export default function TelaFatura() {
   useEffect(() => {
     if (!a) return;
     meusPagamentos(a.id).then(setPagamentos).catch(() => {});
+    meuDesconto(a.id).then(setDesconto).catch(() => {});
   }, [a?.id]);
 
-  if (!r || !a) return null;
+  if (!r || !a) return <Carregando />;
   const hoje = r.hoje;
   const fimEm = a.fim_plano ? diasEntre(hoje, a.fim_plano) : null;
   const mostrarRenovacao = fimEm !== null && fimEm <= 15;
@@ -92,6 +94,12 @@ export default function TelaFatura() {
         <Linha rotulo="Pago até" valor={a.pago_ate ? br(a.pago_ate) : '—'} />
         <Linha rotulo="Fim do plano" valor={a.fim_plano ? br(a.fim_plano) : '—'} />
         {regua ? <Texto tamanho={14}>{regua}</Texto> : null}
+        {desconto && (!desconto.validade || desconto.validade >= hoje) ? (
+          <Texto tamanho={14}>
+            Com o seu desconto de {desconto.tipo === 'pct' ? `${String(desconto.valor).replace('.', ',')}%` : `R$ ${String(desconto.valor).replace('.', ',')} por mês`}
+            {desconto.validade ? ` (válido até ${br(desconto.validade)})` : ''}.
+          </Texto>
+        ) : null}
         {pagamentos.length ? (
           <>
             <Texto forte tamanho={14}>Pagamentos registrados</Texto>

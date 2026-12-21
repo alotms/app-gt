@@ -7,7 +7,7 @@ import {
 } from '../../lib/dados.ts';
 import { diasEntre, hojeLocal, linkWhatsApp } from '../../regras/regras.ts';
 import { FONTES } from '../../lib/tema.ts';
-import { Botao, Cartao, Tela, Texto, Titulo } from '../../ui/base.tsx';
+import { Botao, Cartao, Tela, Texto, Titulo, Carregando } from '../../ui/base.tsx';
 
 // SOS Anti-Recaída: situações com protocolo de 7 dias (protótipo), sem culpa.
 // Em doença, dor ou lesão: sempre orientar a seguir o médico, sem recomendação própria.
@@ -66,7 +66,7 @@ export default function TelaSos() {
     return () => { vivo = false; };
   }, [a]);
 
-  if (!a || !r) return null;
+  if (!a || !r) return <Carregando />;
 
   const def = cenario ? CENARIOS[cenario] : null;
   const doCenario = protocolo && protocolo.cenario === cenario ? protocolo : null;

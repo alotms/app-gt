@@ -1,7 +1,7 @@
 // Camada de dados do app do aluno.
 // Com o .env preenchido, fala com o Supabase. Sem ele, roda em modo demonstração com dados de exemplo em memória.
 import { supabase } from './supabase.ts';
-import { hojeLocal, somarDias, type Data, type Plano, type Tema, type RegraNivel, type Etapa, NIVEIS_PADRAO } from '../regras/regras.ts';
+import { hojeLocal, somarDias, type Data, type Plano, type Tema, type RegraNivel, type Etapa, type NivelId, NIVEIS_PADRAO } from '../regras/regras.ts';
 
 export interface Aluno {
   id: string; treinador_id: string; nome: string; tema: Tema; plano: Plano; dia_vencimento: number;
@@ -11,7 +11,18 @@ export interface Checkin {
   data: Data; treino: number; dieta: number; sono: number | null; energia: number | null;
   peso: number | null; treinos_semana: number | null; texto: string | null; resposta_coach?: string | null;
 }
-export interface Config { whatsapp: string | null; niveis: RegraNivel[]; lema: string; versao_termo: string }
+export type BeneficiosNiveis = Record<NivelId, string[]>;
+/** Rascunho do protótipo, editável pelo coach em Configurações. Ainda não confirmado pela equipe. */
+export const BENEFICIOS_RASCUNHO: BeneficiosNiveis = {
+  entrada: ['Feedback Day 2x por semana', 'Grupo de suporte GT', 'Fatura da Identidade todo ciclo'],
+  preto: ['Resposta do coach em até 12h', 'SOS ilimitado', 'Acesso antes a lançamentos'],
+  fosco: ['1 aula presencial com a Thaila por trimestre', 'Círculo Fosco: encontro trimestral, 20 vagas', 'Presente de renovação'],
+};
+export interface Config {
+  whatsapp: string | null; niveis: RegraNivel[]; lema: string; versao_termo: string;
+  mostrar_calorias: boolean; beneficios: BeneficiosNiveis;
+}
+export interface DescontoAluno { id: string; aluno_id: string; tipo: 'pct' | 'rs'; valor: number; motivo: string | null; obs: string | null; validade: Data | null }
 /** WhatsApp oficial da GT (o mesmo da landing), sem o 9. A config do treinador pode trocar depois. */
 export const WHATSAPP_GT_PADRAO = '556781092732';
 export type TipoPedido = 'sos' | 'conversa' | 'aula' | 'avaliacao' | 'renovacao';
@@ -38,11 +49,16 @@ function demoInicial() {
   return {
     logado: false,
     coach: false,
+    config: { whatsapp: WHATSAPP_GT_PADRAO, niveis: NIVEIS_PADRAO, lema: 'Um dia sim. Dois nunca.', versao_termo: '2027-01', mostrar_calorias: true, beneficios: BENEFICIOS_RASCUNHO } as Config,
     consentiu: false,
     aluno: { id: 'demo', treinador_id: 'gt', nome: 'Ana Exemplo', tema: 'ela' as Tema, plano: 'trimestral' as Plano, dia_vencimento: 10, inicio: somarDias(hoje, -155), fim_plano: somarDias(hoje, 8), pago_ate: somarDias(hoje, 20), status: 'ativa' as const },
     checkins,
     treinos: [] as Data[],
     pedidos: [] as PedidoAluno[],
+    descontos: [
+      { id: 'demo-d1', aluno_id: 'a3', tipo: 'pct' as const, valor: 10, motivo: 'Fidelidade', obs: 'Aluna há mais de 9 meses', validade: null },
+      { id: 'demo-d2', aluno_id: 'a4', tipo: 'rs' as const, valor: 50, motivo: 'Indicação', obs: 'Indicou 2 amigas', validade: somarDias(hoje, 40) },
+    ] as DescontoAluno[],
     protocolosSos: [] as ProtocoloSos[],
     pagamentos: [
       { id: 'demo-p1', data: somarDias(hoje, -80), competencia: somarDias(hoje, -80) },
@@ -105,11 +121,43 @@ export async function meuAluno(): Promise<Aluno | null> {
   return data as Aluno | null;
 }
 
+export const CONFIG_PADRAO: Config = {
+  whatsapp: WHATSAPP_GT_PADRAO, niveis: NIVEIS_PADRAO, lema: 'Um dia sim. Dois nunca.',
+  versao_termo: '2027-01', mostrar_calorias: true, beneficios: BENEFICIOS_RASCUNHO,
+};
+
+/** Config como a aluna lê (whatsapp, calorias, benefícios). Preços de planos NÃO ficam aqui: são coach-only. */
 export async function minhaConfig(treinadorId: string): Promise<Config> {
-  const padrao: Config = { whatsapp: WHATSAPP_GT_PADRAO, niveis: NIVEIS_PADRAO, lema: 'Um dia sim. Dois nunca.', versao_termo: '2027-01' };
-  if (!supabase) return padrao;
-  const { data } = await supabase.from('config_treinador').select('whatsapp,niveis,lema,versao_termo').eq('treinador_id', treinadorId).maybeSingle();
-  return data ? { ...padrao, ...data, whatsapp: data.whatsapp || WHATSAPP_GT_PADRAO } as Config : padrao;
+  if (!supabase) return demo.config;
+  const { data } = await supabase.from('config_treinador')
+    .select('whatsapp,niveis,lema,versao_termo,mostrar_calorias,beneficios').eq('treinador_id', treinadorId).maybeSingle();
+  if (!data) return CONFIG_PADRAO;
+  const ben = (data.beneficios ?? {}) as Partial<BeneficiosNiveis>;
+  return {
+    ...CONFIG_PADRAO, ...data,
+    whatsapp: data.whatsapp || WHATSAPP_GT_PADRAO,
+    mostrar_calorias: data.mostrar_calorias !== false,
+    beneficios: {
+      entrada: ben.entrada?.length ? ben.entrada : BENEFICIOS_RASCUNHO.entrada,
+      preto: ben.preto?.length ? ben.preto : BENEFICIOS_RASCUNHO.preto,
+      fosco: ben.fosco?.length ? ben.fosco : BENEFICIOS_RASCUNHO.fosco,
+    },
+  } as Config;
+}
+
+/** Só demo: o painel do coach edita a mesma config que a aluna lê. */
+export function demoSalvarConfig(c: Config): void { demo.config = c; }
+export function demoConfig(): Config { return demo.config; }
+/** Só demo: descontos compartilhados entre painel do coach e visão da aluna. */
+export function demoDescontos(): DescontoAluno[] { return demo.descontos; }
+export function demoSalvarDescontos(d: DescontoAluno[]): void { demo.descontos = d; }
+
+/** Desconto do próprio aluno (RLS: só o dele), para avisar na Fatura. Sem exibir preço do plano. */
+export async function meuDesconto(alunoId: string): Promise<DescontoAluno | null> {
+  if (!supabase) return demo.descontos.find(d => d.aluno_id === alunoId) ?? null;
+  const { data } = await supabase.from('descontos_aluno')
+    .select('id,aluno_id,tipo,valor,motivo,obs,validade').eq('aluno_id', alunoId).maybeSingle();
+  return (data as DescontoAluno | null) ?? null;
 }
 
 export async function meusCheckins(alunoId: string): Promise<Checkin[]> {

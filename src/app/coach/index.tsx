@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useApp } from '../../lib/contexto.tsx';
-import { panorama, mudarPedido, type Panorama } from '../../lib/dados-coach.ts';
+import { panorama, mudarPedido, valorEfetivo, type Panorama } from '../../lib/dados-coach.ts';
 import { Botao, Texto } from '../../ui/base.tsx';
 import { Bloco, COR_RISCO, Grade, Linha, Numero, PaginaCoach, Selo, Vazio, brl, dataBR, resumir, etapaDaRegua } from '../../ui/coach.tsx';
 import { hojeLocal, linkWhatsApp, primeiroNome, somarDias } from '../../regras/regras.ts';
@@ -30,14 +30,14 @@ export default function Hoje() {
   const risco = res.filter(r => r.risco.score >= 35).sort((a, b) => b.risco.score - a.risco.score);
   const cobrar = res.map(r => ({ r, e: r.aluno.pago_ate ? etapaDaRegua(r.aluno.pago_ate, hoje) : null })).filter(x => x.e).sort((a, b) => (a.r.aluno.pago_ate ?? '').localeCompare(b.r.aluno.pago_ate ?? ''));
   const renovar = res.filter(r => r.diasFimPlano !== null && r.diasFimPlano <= 15).sort((a, b) => (a.diasFimPlano ?? 0) - (b.diasFimPlano ?? 0));
-  const atrasado = res.filter(r => r.diasAtraso > 0).reduce((s, r) => s + r.aluno.valor_mensal, 0);
+  const atrasado = res.filter(r => r.diasAtraso > 0).reduce((s, r) => s + valorEfetivo(r.aluno, p.descontos, hoje), 0);
 
   return (
     <PaginaCoach titulo="Hoje">
       <Texto mudo>{data}</Texto>
       <Grade base={160}>
         <Numero rotulo="Alunos ativos" valor={String(ativos.length)} />
-        <Numero rotulo="Receita mensal prevista" valor={brl(ativos.reduce((s, a) => s + a.valor_mensal, 0))} />
+        <Numero rotulo="Receita mensal prevista" valor={brl(ativos.reduce((s, a) => s + valorEfetivo(a, p.descontos, hoje), 0))} />
         <Numero rotulo="Em atraso" valor={brl(atrasado)} destaque={atrasado > 0} />
         <Numero rotulo="Risco de cancelar" valor={String(risco.length)} destaque={risco.length > 0} />
       </Grade>
@@ -77,7 +77,7 @@ export default function Hoje() {
 
         <Bloco titulo="Cobrança" contagem={cobrar.length} dica="Vence em até 3 dias ou está em atraso.">
           {cobrar.length ? cobrar.map(({ r, e }) => (
-            <Linha key={r.aluno.id} titulo={r.aluno.nome} sub={`${brl(r.aluno.valor_mensal)} · pago até ${dataBR(r.aluno.pago_ate)} · ${NOME_ETAPA[e!]}`} cor={r.diasAtraso > 0 ? COR_RISCO.vermelho : COR_RISCO.amarelo} onPress={() => abrir(r.aluno.id)} />
+            <Linha key={r.aluno.id} titulo={r.aluno.nome} sub={`${brl(valorEfetivo(r.aluno, p.descontos, hoje))} · pago até ${dataBR(r.aluno.pago_ate)} · ${NOME_ETAPA[e!]}`} cor={r.diasAtraso > 0 ? COR_RISCO.vermelho : COR_RISCO.amarelo} onPress={() => abrir(r.aluno.id)} />
           )) : <Vazio texto="Nada para cobrar." />}
         </Bloco>
 

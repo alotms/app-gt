@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useApp } from '../../lib/contexto.tsx';
 import { enviarCheckin } from '../../lib/dados.ts';
 import { FONTES } from '../../lib/tema.ts';
-import { Botao, Cartao, Tela, Texto, Titulo } from '../../ui/base.tsx';
+import { Botao, Cartao, Tela, Texto, Titulo, Carregando } from '../../ui/base.tsx';
 
 type Nota = 'treino' | 'dieta' | 'sono' | 'energia';
 const ROTULOS: Record<Nota, string> = { treino: 'Treino', dieta: 'Dieta', sono: 'Sono', energia: 'Energia' };
@@ -38,7 +38,7 @@ export default function Feedback() {
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const c = app.cores;
-  if (!app.aluno || !app.resumo) return null;
+  if (!app.aluno || !app.resumo) return <Carregando />;
 
   const campo = { backgroundColor: c.cartao2, borderColor: c.linha, borderWidth: 1, borderRadius: 12, minHeight: 48, paddingHorizontal: 12, color: c.texto, fontFamily: FONTES.texto, fontSize: 16 } as const;
   const completo = notas.treino !== null && notas.dieta !== null;

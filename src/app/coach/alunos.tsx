@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useApp } from '../../lib/contexto.tsx';
-import { panorama, type Panorama } from '../../lib/dados-coach.ts';
+import { panorama, valorEfetivo, type Panorama } from '../../lib/dados-coach.ts';
 import { FONTES } from '../../lib/tema.ts';
 import { Botao, Texto } from '../../ui/base.tsx';
 import { Chips, COR_RISCO, Linha, PaginaCoach, Selo, Vazio, brl, resumir } from '../../ui/coach.tsx';
@@ -43,7 +43,7 @@ export default function Alunos() {
         <Texto mudo tamanho={13} style={{ paddingVertical: 10 }}>{p ? `${lista.length} aluno${lista.length === 1 ? '' : 's'}` : 'Carregando…'}</Texto>
         {lista.length ? lista.map(r => (
           <Linha key={r.aluno.id} titulo={r.aluno.nome} cor={COR_RISCO[r.risco.faixa]}
-            sub={`${r.aluno.plano} · ${brl(r.aluno.valor_mensal)} · ${r.ultimo ? `último feedback há ${r.diasSemFeedback} dia${r.diasSemFeedback === 1 ? '' : 's'}` : 'nunca enviou feedback'}${r.diasAtraso ? ` · ${r.diasAtraso} dias em atraso` : ''}${r.aluno.user_id === null ? ' · ainda não ativou o app' : ''}`}
+            sub={`${r.aluno.plano} · ${brl(valorEfetivo(r.aluno, p!.descontos))} · ${r.ultimo ? `último feedback há ${r.diasSemFeedback} dia${r.diasSemFeedback === 1 ? '' : 's'}` : 'nunca enviou feedback'}${r.diasAtraso ? ` · ${r.diasAtraso} dias em atraso` : ''}${r.aluno.user_id === null ? ' · ainda não ativou o app' : ''}`}
             onPress={() => router.push(`/coach/aluno/${r.aluno.id}`)}
             direita={r.aluno.status !== 'ativa' ? <Selo texto={r.aluno.status} cor={c.mudo} /> : <Selo texto={`risco ${r.risco.score}`} cor={COR_RISCO[r.risco.faixa]} />} />
         )) : p ? <Vazio texto={p.alunos.length ? 'Nenhum aluno neste filtro.' : 'Nenhum aluno cadastrado ainda.'} /> : null}

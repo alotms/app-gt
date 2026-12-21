@@ -1,14 +1,14 @@
 import { View } from 'react-native';
 import { useApp } from '../../lib/contexto.tsx';
 import { nomeNivel } from '../../regras/regras.ts';
-import { Cartao, SeloNivel, Tela, Texto, Titulo, n1 } from '../../ui/base.tsx';
+import { Carregando, Cartao, SeloNivel, Tela, Texto, Titulo, n1 } from '../../ui/base.tsx';
 
 // Nível: sobe com meses de GT e constância no Feedback Day. Recompensa por comportamento, não por quilos.
-// Benefícios por nível ainda não foram confirmados pela equipe: nada é prometido aqui.
+// Benefícios vêm da config do coach (Configurações); rascunho do protótipo até a equipe confirmar.
 export default function TelaNivel() {
   const app = useApp();
   const r = app.resumo, a = app.aluno, c = app.cores;
-  if (!r || !a || !app.config) return null;
+  if (!r || !a || !app.config) return <Carregando />;
   const p = r.proximo;
   const niveis = [...app.config.niveis].sort((x, y) => y.meses - x.meses);
   const faltamMeses = p ? Math.max(0, p.meses - r.meses) : 0;
@@ -65,7 +65,9 @@ export default function TelaNivel() {
                 {atual ? ' · você está aqui' : ''}
               </Texto>
             </View>
-            <Texto mudo tamanho={14}>Benefícios deste nível: em definição pela equipe.</Texto>
+            {(app.config!.beneficios[l.id] ?? []).length
+              ? (app.config!.beneficios[l.id] ?? []).map(b => <Texto key={b} tamanho={14}>· {b}</Texto>)
+              : <Texto mudo tamanho={14}>Benefícios deste nível: em definição pela equipe.</Texto>}
           </Cartao>
         );
       })}

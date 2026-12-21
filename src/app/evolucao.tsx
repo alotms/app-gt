@@ -31,6 +31,7 @@ export default function Evolucao() {
   if (app.carregando) return <Carregando />;
   if (!app.aluno || !app.consentiu) return <Redirect href="/" />;
   const hoje = hojeLocal();
+  const mostrarCalorias = app.config?.mostrar_calorias !== false;
   const checkins: CheckinEvolucao[] = app.checkins;
   const geral = evolucaoGeral(app.aluno.inicio, checkins, hoje);
   const metricas = etapas ? metricasPorEtapa(etapas, checkins, hoje) : [];
@@ -45,7 +46,7 @@ export default function Evolucao() {
 
       <View>
         <Titulo>Minha <Text style={{ color: c.destaqueClaro }}>evolução</Text></Titulo>
-        <Texto mudo tamanho={14}>Cada etapa do seu protocolo, com as calorias, as fotos, os pesos e os feedbacks daquele período.</Texto>
+        <Texto mudo tamanho={14}>Cada etapa do seu protocolo, com {mostrarCalorias ? 'as calorias, ' : ''}as fotos, os pesos e os feedbacks daquele período.</Texto>
       </View>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -57,7 +58,7 @@ export default function Evolucao() {
 
       {pontos.length >= 2 && (
         <Cartao>
-          <GraficoPeso pontos={pontos} metricas={metricas} envios={envios} hoje={hoje} />
+          <GraficoPeso pontos={pontos} metricas={metricas} envios={envios} hoje={hoje} mostrarCalorias={mostrarCalorias} />
           <Texto mudo tamanho={12}>Linha: peso nos Feedback Days. Faixas: etapas do protocolo. Marcas embaixo: envios de fotos.</Texto>
         </Cartao>
       )}
@@ -79,10 +80,10 @@ export default function Evolucao() {
                 <Texto mudo tamanho={12} forte>ETAPA {metricas.length - i}{atual ? ' · ATUAL' : ''} · {dataBR(m.etapa.inicio)} a {atual ? 'hoje' : dataBR(m.fimEfetivo)}</Texto>
                 <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                   <Titulo tamanho={30}>{m.etapa.nome}</Titulo>
-                  <Text style={{ fontFamily: FONTES.titulo, fontSize: 30, color: c.destaqueClaro }}>{m.etapa.calorias} kcal</Text>
-                  <Texto mudo tamanho={13}>por dia · {NOME_OBJETIVO[m.etapa.objetivo]}</Texto>
+                  {mostrarCalorias ? <Text style={{ fontFamily: FONTES.titulo, fontSize: 30, color: c.destaqueClaro }}>{m.etapa.calorias} kcal</Text> : null}
+                  <Texto mudo tamanho={13}>{mostrarCalorias ? 'por dia · ' : ''}{NOME_OBJETIVO[m.etapa.objetivo]}</Texto>
                 </View>
-                <Texto mudo tamanho={13}>P {m.etapa.proteina_g ?? '—'} g · C {m.etapa.carbo_g ?? '—'} g · G {m.etapa.gordura_g ?? '—'} g</Texto>
+                {mostrarCalorias ? <Texto mudo tamanho={13}>P {m.etapa.proteina_g ?? '—'} g · C {m.etapa.carbo_g ?? '—'} g · G {m.etapa.gordura_g ?? '—'} g</Texto> : null}
                 {m.etapa.foco_treino ? <Texto mudo tamanho={13}>Treino: {m.etapa.foco_treino}</Texto> : null}
                 {(m.etapa as EtapaAluno).nota_para_aluno ? <Texto tamanho={14}>{(m.etapa as EtapaAluno).nota_para_aluno}</Texto> : null}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -197,8 +198,8 @@ function CartaoFotos({ envio }: { envio: EnvioFotos }) {
 }
 
 /** Gráfico de peso com Views (sem biblioteca): faixas das etapas, linha dos Feedback Days e marcas de fotos. */
-function GraficoPeso({ pontos, metricas, envios, hoje }: {
-  pontos: Array<CheckinEvolucao & { peso: number }>; metricas: MetricaEtapa[]; envios: EnvioFotos[]; hoje: Data;
+function GraficoPeso({ pontos, metricas, envios, hoje, mostrarCalorias }: {
+  pontos: Array<CheckinEvolucao & { peso: number }>; metricas: MetricaEtapa[]; envios: EnvioFotos[]; hoje: Data; mostrarCalorias: boolean;
 }) {
   const { cores } = useApp();
   const [largura, setLargura] = useState(0);
@@ -226,7 +227,7 @@ function GraficoPeso({ pontos, metricas, envios, hoje }: {
                 {i % 2 === 1 && <View style={{ position: 'absolute', left: x0, top: T - 4, width: Math.max(0, x1 - x0), height: H - T - B + 4, backgroundColor: cores.cartao2, opacity: 0.55 }} />}
                 <View style={{ position: 'absolute', left: x0, top: T - 22, width: 1, height: H - T - B + 22, backgroundColor: cores.destaque, opacity: 0.6 }} />
                 {rotulo(m.etapa.nome, x0 + 4, 0, cores.texto)}
-                {rotulo(`${m.etapa.calorias} kcal`, x0 + 4, 13, cores.destaqueClaro)}
+                {mostrarCalorias ? rotulo(`${m.etapa.calorias} kcal`, x0 + 4, 13, cores.destaqueClaro) : null}
               </View>
             );
           })}

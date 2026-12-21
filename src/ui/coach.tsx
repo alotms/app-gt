@@ -35,7 +35,7 @@ export function PaginaCoach({ children, titulo }: { children: ReactNode; titulo:
   const app = useApp();
   const caminho = usePathname();
   const c = app.cores;
-  const abas: Array<[string, string]> = [['/coach', 'Hoje'], ['/coach/alunos', 'Alunos']];
+  const abas: Array<[string, string]> = [['/coach', 'Hoje'], ['/coach/alunos', 'Alunos'], ['/coach/planos', 'Planos'], ['/coach/descontos', 'Descontos'], ['/coach/configuracoes', 'Configurações']];
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.fundo }} edges={['top']}>
       <View style={{ borderBottomWidth: 1, borderBottomColor: c.linha, backgroundColor: '#0e0e0e' }}>
@@ -134,7 +134,7 @@ export function Chips<T extends string>({ opcoes, valor, onChange, rotulos }: { 
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {opcoes.map(o => (
         <Pressable key={o} onPress={() => onChange(o)} accessibilityRole="radio" accessibilityState={{ selected: valor === o }}
-          style={{ minHeight: 40, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: valor === o ? cores.destaque : cores.linha, backgroundColor: valor === o ? cores.destaque : cores.cartao2 }}>
+          style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: valor === o ? cores.destaque : cores.linha, backgroundColor: valor === o ? cores.destaque : cores.cartao2 }}>
           <Text style={{ fontFamily: FONTES.textoForte, fontSize: 14, color: valor === o ? cores.sobreDestaque : cores.texto }}>{rotulos?.[o] ?? o}</Text>
         </Pressable>
       ))}
