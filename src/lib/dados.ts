@@ -12,6 +12,10 @@ export interface Checkin {
   peso: number | null; treinos_semana: number | null; texto: string | null; resposta_coach?: string | null;
 }
 export interface Config { whatsapp: string | null; niveis: RegraNivel[]; lema: string; versao_termo: string }
+/** WhatsApp oficial da GT (o mesmo da landing), sem o 9. A config do treinador pode trocar depois. */
+export const WHATSAPP_GT_PADRAO = '556781092732';
+export type TipoPedido = 'sos' | 'conversa' | 'aula' | 'avaliacao';
+export interface PedidoAluno { id: string; tipo: TipoPedido; opcoes: Record<string, string | string[]>; texto: string | null; status: 'pendente' | 'agendado' | 'resolvido'; criado_em: string }
 export type NovoCheckin = Omit<Checkin, 'data' | 'resposta_coach'>;
 
 export class ErroApp extends Error {}
@@ -35,6 +39,7 @@ function demoInicial() {
     aluno: { id: 'demo', treinador_id: 'gt', nome: 'Ana Exemplo', tema: 'ela' as Tema, plano: 'trimestral' as Plano, dia_vencimento: 10, inicio: somarDias(hoje, -155), fim_plano: somarDias(hoje, 8), pago_ate: somarDias(hoje, 20), status: 'ativa' as const },
     checkins,
     treinos: [] as Data[],
+    pedidos: [] as PedidoAluno[],
     envios: [
       { id: 'demo-e1', data: somarDias(hoje, -150), peso: 73, observacao: null, status: 'avaliado' as const, resposta_coach: 'Ponto de partida registrado.' },
       { id: 'demo-e2', data: somarDias(hoje, -35), peso: 69.2, observacao: null, status: 'avaliado' as const, resposta_coach: 'Ótima evolução. Novo ajuste de calorias.' },
@@ -92,10 +97,10 @@ export async function meuAluno(): Promise<Aluno | null> {
 }
 
 export async function minhaConfig(treinadorId: string): Promise<Config> {
-  const padrao: Config = { whatsapp: null, niveis: NIVEIS_PADRAO, lema: 'Um dia sim. Dois nunca.', versao_termo: '2027-01' };
+  const padrao: Config = { whatsapp: WHATSAPP_GT_PADRAO, niveis: NIVEIS_PADRAO, lema: 'Um dia sim. Dois nunca.', versao_termo: '2027-01' };
   if (!supabase) return padrao;
   const { data } = await supabase.from('config_treinador').select('whatsapp,niveis,lema,versao_termo').eq('treinador_id', treinadorId).maybeSingle();
-  return data ? { ...padrao, ...data } as Config : padrao;
+  return data ? { ...padrao, ...data, whatsapp: data.whatsapp || WHATSAPP_GT_PADRAO } as Config : padrao;
 }
 
 export async function meusCheckins(alunoId: string): Promise<Checkin[]> {
@@ -251,4 +256,25 @@ export async function ultimasFotos(alunoId: string): Promise<Record<Pose, string
   const { data: urls } = await supabase.storage.from(BUCKET).createSignedUrls(caminhos, 3600);
   const u = (i: number) => urls?.find(x => x.path === caminhos[i])?.signedUrl ?? null;
   return { frente: u(0), lado: u(1), costas: u(2) };
+}
+
+// ---------- Fale com a GT: pedidos ----------
+/** Registra o pedido (aparece no painel do coach) antes de abrir o WhatsApp. */
+export async function registrarPedido(aluno: Aluno, tipo: TipoPedido, opcoes: Record<string, string | string[]>, texto: string | null): Promise<void> {
+  if (!supabase) {
+    demo.pedidos.push({ id: novoId(), tipo, opcoes, texto, status: 'pendente', criado_em: new Date().toISOString() });
+    return;
+  }
+  const { error } = await supabase.from('pedidos').insert({
+    treinador_id: aluno.treinador_id, aluno_id: aluno.id, tipo, opcoes, texto, status: 'pendente',
+  });
+  if (error) throw new ErroApp('Não consegui registrar o pedido. Verifique a internet e tente de novo.');
+}
+
+export async function meusPedidos(alunoId: string): Promise<PedidoAluno[]> {
+  if (!supabase) return [...demo.pedidos].reverse();
+  const { data, error } = await supabase.from('pedidos')
+    .select('id,tipo,opcoes,texto,status,criado_em').eq('aluno_id', alunoId).order('criado_em', { ascending: false }).limit(20);
+  if (error) throw new ErroApp('Não consegui carregar seus pedidos.');
+  return (data ?? []) as PedidoAluno[];
 }

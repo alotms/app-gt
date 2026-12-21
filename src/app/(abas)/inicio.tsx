@@ -6,6 +6,7 @@ import { marcarTreinoHoje, demoTrocarTema } from '../../lib/dados.ts';
 import { MODO_DEMO } from '../../lib/supabase.ts';
 import { hojeLocal, primeiroNome } from '../../regras/regras.ts';
 import { Botao, Cartao, SeloNivel, Tela, Texto, Titulo } from '../../ui/base.tsx';
+import { FaleComGT } from '../../ui/fale-com-gt.tsx';
 
 export default function Inicio() {
   const app = useApp();
@@ -77,6 +78,8 @@ export default function Inicio() {
         <Botao titulo="Enviar fotos para atualização" onPress={() => router.push('/fotos')} />
         <Botao titulo="Ver minha evolução" tipo="secundario" onPress={() => router.push('/evolucao')} />
       </Cartao>
+
+      <FaleComGT />
 
       <Botao titulo={treinouHoje ? 'Treino de hoje marcado' : 'Treinei hoje'} tipo={treinouHoje ? 'secundario' : 'principal'} onPress={treinei} ocupado={ocupado} desativado={treinouHoje} />
       {aviso ? <Texto mudo tamanho={14}>{aviso}</Texto> : null}
