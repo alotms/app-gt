@@ -75,6 +75,7 @@ export default function Inicio() {
         <Titulo tamanho={26}>Atualização do protocolo</Titulo>
         <Texto mudo tamanho={14}>Fotos a cada 4 semanas para a equipe ajustar seu treino e sua dieta.</Texto>
         <Botao titulo="Enviar fotos para atualização" onPress={() => router.push('/fotos')} />
+        <Botao titulo="Ver minha evolução" tipo="secundario" onPress={() => router.push('/evolucao')} />
       </Cartao>
 
       <Botao titulo={treinouHoje ? 'Treino de hoje marcado' : 'Treinei hoje'} tipo={treinouHoje ? 'secundario' : 'principal'} onPress={treinei} ocupado={ocupado} desativado={treinouHoje} />

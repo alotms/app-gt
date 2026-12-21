@@ -1,7 +1,7 @@
 // Camada de dados do app do aluno.
 // Com o .env preenchido, fala com o Supabase. Sem ele, roda em modo demonstração com dados de exemplo em memória.
 import { supabase } from './supabase.ts';
-import { hojeLocal, somarDias, type Data, type Plano, type Tema, type RegraNivel, NIVEIS_PADRAO } from '../regras/regras.ts';
+import { hojeLocal, somarDias, type Data, type Plano, type Tema, type RegraNivel, type Etapa, NIVEIS_PADRAO } from '../regras/regras.ts';
 
 export interface Aluno {
   id: string; treinador_id: string; nome: string; tema: Tema; plano: Plano; dia_vencimento: number;
@@ -20,12 +20,12 @@ export class ErroApp extends Error {}
 function demoInicial() {
   const hoje = hojeLocal();
   const checkins: Checkin[] = [];
-  for (let w = 11; w >= 0; w--) {
-    if (w === 7) continue;
+  for (let w = 21; w >= 0; w--) {
+    if (w === 7) continue; // semana sem feedback: a sequência atual é de 7 semanas
     const base = somarDias(hoje, -w * 7 - 6);
     const n = w === 3 || w === 0 ? 1 : 2;
     for (let k = 0; k < n; k++) {
-      checkins.push({ data: somarDias(base, k * 3), treino: 7 + ((w + k) % 3), dieta: 6 + ((w * 2 + k) % 3), sono: 7, energia: 7, peso: Number((71.4 - (11 - w) * 0.32).toFixed(1)), treinos_semana: 4, texto: null });
+      checkins.push({ data: somarDias(base, k * 3), treino: 7 + ((w + k) % 3), dieta: 6 + ((w * 2 + k) % 3), sono: 7, energia: 7, peso: Number((73 - (21 - w) * 0.24).toFixed(1)), treinos_semana: 4, texto: null });
     }
   }
   return {
@@ -35,7 +35,16 @@ function demoInicial() {
     aluno: { id: 'demo', treinador_id: 'gt', nome: 'Ana Exemplo', tema: 'ela' as Tema, plano: 'trimestral' as Plano, dia_vencimento: 10, inicio: somarDias(hoje, -155), fim_plano: somarDias(hoje, 8), pago_ate: somarDias(hoje, 20), status: 'ativa' as const },
     checkins,
     treinos: [] as Data[],
-    envios: [] as EnvioFotos[],
+    envios: [
+      { id: 'demo-e1', data: somarDias(hoje, -150), peso: 73, observacao: null, status: 'avaliado' as const, resposta_coach: 'Ponto de partida registrado.' },
+      { id: 'demo-e2', data: somarDias(hoje, -35), peso: 69.2, observacao: null, status: 'avaliado' as const, resposta_coach: 'Ótima evolução. Novo ajuste de calorias.' },
+      { id: 'demo-e3', data: somarDias(hoje, -1), peso: 67.9, observacao: 'Sinto que a cintura afinou.', status: 'pendente' as const, resposta_coach: null },
+    ] as EnvioFotos[],
+    etapas: [
+      { id: 'demo-t1', nome: 'Adaptação', inicio: somarDias(hoje, -150), objetivo: 'manutencao' as const, calorias: 1900, proteina_g: 120, carbo_g: 210, gordura_g: 60, foco_treino: 'Técnica e base, 4x por semana', nota_para_aluno: 'Fase para aprender os exercícios e acertar a rotina.' },
+      { id: 'demo-t2', nome: 'Déficit 1', inicio: somarDias(hoje, -84), objetivo: 'deficit' as const, calorias: 1650, proteina_g: 130, carbo_g: 160, gordura_g: 55, foco_treino: 'Glúteo e posterior, 5x por semana', nota_para_aluno: 'Início do déficit, mantendo a força.' },
+      { id: 'demo-t3', nome: 'Déficit 2', inicio: somarDias(hoje, -35), objetivo: 'deficit' as const, calorias: 1550, proteina_g: 135, carbo_g: 140, gordura_g: 50, foco_treino: 'Força e cardio zona 2', nota_para_aluno: 'Ajuste fino depois da avaliação por fotos.' },
+    ] as EtapaAluno[],
   };
 }
 const demo = demoInicial();
@@ -152,7 +161,7 @@ export function demoTrocarTema(): void {
 export type Pose = 'frente' | 'lado' | 'costas';
 export const POSES: Pose[] = ['frente', 'lado', 'costas'];
 export interface FotoEscolhida { uri: string; mimeType?: string | null }
-export interface EnvioFotos { id: string; data: Data; peso: number | null; observacao: string | null; status: 'pendente' | 'avaliado'; resposta_coach: string | null }
+export interface EnvioFotos { id: string; data: Data; peso: number | null; observacao: string | null; status: 'pendente' | 'avaliado'; resposta_coach: string | null; urls?: Record<Pose, string | null> }
 
 const BUCKET = 'fotos-avaliacao';
 const novoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
@@ -160,9 +169,32 @@ const novoId = () => `${Date.now().toString(36)}${Math.random().toString(36).sli
 export async function meusEnviosFotos(alunoId: string): Promise<EnvioFotos[]> {
   if (!supabase) return [...demo.envios].reverse();
   const { data, error } = await supabase.from('envios_fotos')
-    .select('id,data,peso,observacao,status,resposta_coach').eq('aluno_id', alunoId).order('criado_em', { ascending: false }).limit(24);
+    .select('id,data,peso,observacao,status,resposta_coach,foto_frente,foto_lado,foto_costas').eq('aluno_id', alunoId).order('criado_em', { ascending: false }).limit(24);
   if (error) throw new ErroApp('Não consegui carregar seus envios de fotos.');
-  return (data ?? []) as EnvioFotos[];
+  const linhas = (data ?? []) as Array<EnvioFotos & { foto_frente: string; foto_lado: string; foto_costas: string }>;
+  const caminhos = linhas.slice(0, 8).flatMap(v => [v.foto_frente, v.foto_lado, v.foto_costas]).filter(Boolean);
+  const mapa = new Map<string, string>();
+  if (caminhos.length) {
+    const { data: urls } = await supabase.storage.from(BUCKET).createSignedUrls(caminhos, 3600);
+    for (const u of urls ?? []) if (u.path && u.signedUrl) mapa.set(u.path, u.signedUrl);
+  }
+  return linhas.map(({ foto_frente, foto_lado, foto_costas, ...v }) => ({
+    ...v,
+    urls: { frente: mapa.get(foto_frente) ?? null, lado: mapa.get(foto_lado) ?? null, costas: mapa.get(foto_costas) ?? null },
+  }));
+}
+
+/** Etapa do protocolo como a aluna vê na linha do tempo (com a nota do coach para ela). */
+export interface EtapaAluno extends Etapa { nota_para_aluno?: string | null }
+
+/** Etapas do protocolo do aluno logado, em ordem cronológica. A RLS garante que são só as dele. */
+export async function minhasEtapas(alunoId: string): Promise<EtapaAluno[]> {
+  if (!supabase) return [...demo.etapas];
+  const { data, error } = await supabase.from('etapas')
+    .select('id,nome,inicio,fim,objetivo,calorias,proteina_g,carbo_g,gordura_g,foco_treino,nota_para_aluno')
+    .eq('aluno_id', alunoId).order('inicio');
+  if (error) throw new ErroApp('Não consegui carregar suas etapas.');
+  return (data ?? []) as EtapaAluno[];
 }
 
 /** Sobe as 3 fotos para a pasta privada do aluno e registra o envio. Se algo falhar, apaga o que subiu. */
