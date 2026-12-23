@@ -92,3 +92,15 @@ export async function agendarLembretes(prefs: PreferenciasNotificacao): Promise<
   }
   return prefs.dias.length;
 }
+
+/** Toque no lembrete navega para a tela indicada (data.url). Retorna função de limpeza. */
+export function aoTocarNotificacao(navegar: (url: string) => void): () => void {
+  if (!SUPORTA_NOTIFICACAO) return () => undefined;
+  const tratar = (resposta: Notifications.NotificationResponse | null) => {
+    const url = resposta?.notification.request.content.data?.url;
+    if (typeof url === 'string' && url.startsWith('/')) navegar(url);
+  };
+  const sub = Notifications.addNotificationResponseReceivedListener(tratar);
+  Notifications.getLastNotificationResponseAsync().then(tratar).catch(() => undefined);
+  return () => sub.remove();
+}

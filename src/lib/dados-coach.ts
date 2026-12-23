@@ -3,7 +3,7 @@
 // Sem ele, roda com alunas de exemplo em memória.
 import * as Linking from 'expo-linking';
 import { supabase } from './supabase.ts';
-import { demoConfig, demoSalvarConfig, demoDescontos, demoSalvarDescontos, CONFIG_PADRAO, type Config, type DescontoAluno, type Pose } from './dados.ts';
+import { demoConfig, demoSalvarConfig, demoDescontos, demoSalvarDescontos, CONFIG_PADRAO, beneficiosValidos, niveisValidos, type Config, type DescontoAluno, type Pose } from './dados.ts';
 import {
   hojeLocal, somarDias, somarMeses, proximoVencimento, DURACAO_MESES,
   type Data, type Plano, type Tema, type Etapa, type Objetivo,
@@ -122,13 +122,12 @@ export async function panorama(): Promise<Panorama> {
     supabase.from('pedidos').select('id,aluno_id,tipo,opcoes,texto,status,criado_em').neq('status', 'resolvido').order('criado_em'),
     supabase.from('descontos_aluno').select('id,aluno_id,tipo,valor,motivo,obs,validade'),
   ]);
-  const erro = a.error || c.error || e.error || p.error;
-  if (erro) throw new ErroCoach('Não consegui carregar o painel. Verifique a internet.');
-  // ds pode falhar se o 0006 ainda não rodou: painel abre sem descontos em vez de travar.
+  const erro = a.error || c.error || e.error || p.error || ds.error;
+  if (erro) throw new ErroCoach('Não consegui carregar o painel. Verifique a internet e tente de novo.');
   return { alunos: a.data as AlunoCoach[], checkins: c.data as CheckinCoach[], envios: (e.data as LinhaEnvio[]).map(deEnvio), pedidos: p.data as Pedido[], descontos: (ds.data ?? []) as DescontoAluno[] };
 }
 
-/** Ficha completa de um aluno, com links temporários (1 hora) para as fotos. */
+/** Ficha completa de um aluno, com links temporários (15 minutos) para todas as fotos. */
 export async function ficha(alunoId: string): Promise<Ficha> {
   if (!supabase) {
     const aluno = demo.alunos.find(a => a.id === alunoId);
@@ -151,9 +150,10 @@ export async function ficha(alunoId: string): Promise<Ficha> {
   const erro = a.error || c.error || e.error || t.error || p.error;
   if (erro) throw new ErroCoach('Não consegui carregar a ficha do aluno.');
   const envios = (e.data as LinhaEnvio[]).map(deEnvio);
-  const caminhos = envios.slice(0, 4).flatMap(v => Object.values(v.caminhos).filter((x): x is string => !!x));
+  const caminhos = envios.flatMap(v => Object.values(v.caminhos).filter((x): x is string => !!x));
   if (caminhos.length) {
-    const { data: urls } = await supabase.storage.from(BUCKET).createSignedUrls(caminhos, 3600);
+    const { data: urls, error: erroUrls } = await supabase.storage.from(BUCKET).createSignedUrls(caminhos, 900);
+    if (erroUrls) throw new ErroCoach('Não consegui gerar os links temporários das fotos.');
     const mapa = new Map((urls ?? []).map(u => [u.path, u.signedUrl]));
     for (const v of envios) v.urls = { frente: mapa.get(v.caminhos.frente ?? '') ?? null, lado: mapa.get(v.caminhos.lado ?? '') ?? null, costas: mapa.get(v.caminhos.costas ?? '') ?? null };
   }
@@ -163,8 +163,10 @@ export async function ficha(alunoId: string): Promise<Ficha> {
 // ---------- Escrita ----------
 async function treinadorDoCoach(): Promise<string> {
   if (!supabase) return TREINADOR_DEMO;
-  const { data: u } = await supabase.auth.getUser();
-  const { data } = await supabase.from('coaches').select('treinador_id').eq('user_id', u.user?.id ?? '').single();
+  const { data: u, error: erroUser } = await supabase.auth.getUser();
+  if (erroUser || !u.user) throw new ErroCoach('Este login não é de coach.');
+  const { data, error } = await supabase.from('coaches').select('treinador_id').eq('user_id', u.user.id).single();
+  if (error) throw new ErroCoach('Não consegui identificar seu treinador.');
   if (!data) throw new ErroCoach('Este login não é de coach.');
   return data.treinador_id as string;
 }
@@ -172,15 +174,15 @@ async function treinadorDoCoach(): Promise<string> {
 export async function salvarAluno(dados: NovoAluno, alunoId?: string): Promise<string> {
   const limpo = { ...dados, nome: dados.nome.trim(), whatsapp: dados.whatsapp?.replace(/\D/g, '') || null, email: dados.email?.trim().toLowerCase() || null };
   if (!limpo.nome) throw new ErroCoach('Informe o nome.');
-  if (!limpo.fim_plano && DURACAO_MESES[limpo.plano] > 1) limpo.fim_plano = somarMeses(limpo.inicio, DURACAO_MESES[limpo.plano]);
+  if (!limpo.fim_plano) limpo.fim_plano = somarMeses(limpo.inicio, DURACAO_MESES[limpo.plano]);
   if (!supabase) {
     if (alunoId) { demo.alunos = demo.alunos.map(a => (a.id === alunoId ? { ...a, ...limpo } : a)); return alunoId; }
     const novo = { ...limpo, id: id(), treinador_id: TREINADOR_DEMO };
     demo.alunos.push(novo); return novo.id;
   }
   if (alunoId) {
-    const { error } = await supabase.from('alunos').update(limpo).eq('id', alunoId);
-    if (error) throw new ErroCoach('Não consegui salvar.');
+    const { data, error } = await supabase.from('alunos').update(limpo).eq('id', alunoId).select('id');
+    if (error || !data?.length) throw new ErroCoach('Não consegui salvar. Nada foi alterado.');
     return alunoId;
   }
   const { data, error } = await supabase.from('alunos').insert({ ...limpo, treinador_id: await treinadorDoCoach() }).select('id').single();
@@ -192,6 +194,9 @@ export async function salvarAluno(dados: NovoAluno, alunoId?: string): Promise<s
 export async function criarConvite(aluno: AlunoCoach): Promise<string> {
   let token = `demo-${id()}`;
   if (supabase) {
+    // Convite novo invalida os anteriores ainda não usados do mesmo aluno.
+    const { error: erroAntigos } = await supabase.from('convites').delete().eq('aluno_id', aluno.id).is('usado_em', null);
+    if (erroAntigos) throw new ErroCoach('Não consegui invalidar os convites anteriores.');
     const { data, error } = await supabase.from('convites').insert({ aluno_id: aluno.id, treinador_id: aluno.treinador_id }).select('token').single();
     if (error || !data) throw new ErroCoach('Não consegui gerar o convite.');
     token = data.token as string;
@@ -202,8 +207,8 @@ export async function criarConvite(aluno: AlunoCoach): Promise<string> {
 
 export async function responderCheckin(checkinId: string, texto: string): Promise<void> {
   if (!supabase) { demo.checkins = demo.checkins.map(c => (c.id === checkinId ? { ...c, resposta_coach: texto } : c)); return; }
-  const { error } = await supabase.from('checkins').update({ resposta_coach: texto }).eq('id', checkinId);
-  if (error) throw new ErroCoach('Não consegui salvar a resposta.');
+  const { data, error } = await supabase.from('checkins').update({ resposta_coach: texto }).eq('id', checkinId).select('id');
+  if (error || !data?.length) throw new ErroCoach('Não consegui salvar a resposta. Nada foi alterado.');
 }
 
 /** Marca o envio de fotos como avaliado e, se vier uma etapa, abre a nova etapa do protocolo (fechando a anterior na véspera). */
@@ -214,30 +219,52 @@ export async function avaliarEnvio(envio: EnvioCoach, resposta: string, etapa: N
     return;
   }
   const treinador = await treinadorDoCoach();
+  if (envio.status === 'avaliado') throw new ErroCoach('Este envio já foi avaliado.');
   if (etapa) {
-    const { data: abertas } = await supabase.from('etapas').select('id,inicio').eq('aluno_id', envio.aluno_id).is('fim', null);
-    for (const t of abertas ?? []) if ((t.inicio as string) < etapa.inicio) await supabase.from('etapas').update({ fim: somarDias(etapa.inicio, -1) }).eq('id', t.id);
-    const { error } = await supabase.from('etapas').insert({ ...etapa, aluno_id: envio.aluno_id, treinador_id: treinador, envio_fotos_id: envio.id });
-    if (error) throw new ErroCoach('Não consegui criar a nova etapa.');
+    // Idempotente: se já existe etapa deste envio (retry após falha), não duplica.
+    const { data: existente, error: erroExistente } = await supabase.from('etapas')
+      .select('id').eq('envio_fotos_id', envio.id).limit(1);
+    if (erroExistente) throw new ErroCoach('Não consegui conferir as etapas existentes.');
+    if (!existente?.length) {
+      const { data: abertas, error: erroAbertas } = await supabase.from('etapas').select('id,inicio').eq('aluno_id', envio.aluno_id).is('fim', null);
+      if (erroAbertas) throw new ErroCoach('Não consegui conferir a etapa atual.');
+      for (const t of abertas ?? []) {
+        if ((t.inicio as string) < etapa.inicio) {
+          const { data: fechada, error: erroFechar } = await supabase.from('etapas')
+            .update({ fim: somarDias(etapa.inicio, -1) }).eq('id', t.id).select('id');
+          if (erroFechar || !fechada?.length) throw new ErroCoach('Não consegui fechar a etapa anterior. Nada foi avaliado ainda.');
+        }
+      }
+      const { error } = await supabase.from('etapas').insert({ ...etapa, aluno_id: envio.aluno_id, treinador_id: treinador, envio_fotos_id: envio.id });
+      if (error) throw new ErroCoach('Não consegui criar a nova etapa.');
+    }
   }
-  const { error } = await supabase.from('envios_fotos').update({ status: 'avaliado', resposta_coach: resposta, avaliado_em: new Date().toISOString() }).eq('id', envio.id);
-  if (error) throw new ErroCoach('Não consegui marcar como avaliado.');
+  const { data: atualizado, error } = await supabase.from('envios_fotos')
+    .update({ status: 'avaliado', resposta_coach: resposta, avaliado_em: new Date().toISOString() })
+    .eq('id', envio.id).eq('status', 'pendente').select('id');
+  if (error || !atualizado?.length) throw new ErroCoach('Não consegui marcar como avaliado. Confira a ficha antes de repetir.');
 }
 
 /** Registra um pagamento e avança o "pago até". mesesPagos = 1 para parcela mensal, ou a duração do plano se foi à vista. */
 export async function registrarPagamento(aluno: AlunoCoach, mesesPagos = 1): Promise<Data> {
   const novo = proximoVencimento(aluno.pago_ate, hojeLocal(), aluno.dia_vencimento, mesesPagos);
   if (!supabase) { demo.alunos = demo.alunos.map(a => (a.id === aluno.id ? { ...a, pago_ate: novo } : a)); return novo; }
-  const { error } = await supabase.from('alunos').update({ pago_ate: novo }).eq('id', aluno.id);
-  if (error) throw new ErroCoach('Não consegui registrar o pagamento.');
-  await supabase.from('pagamentos').insert({ aluno_id: aluno.id, treinador_id: aluno.treinador_id, valor: aluno.valor_mensal * mesesPagos, competencia: aluno.pago_ate });
+  const { data: pgto, error: erroPgto } = await supabase.from('pagamentos')
+    .insert({ aluno_id: aluno.id, treinador_id: aluno.treinador_id, valor: aluno.valor_mensal * mesesPagos, competencia: aluno.pago_ate })
+    .select('id').single();
+  if (erroPgto || !pgto) throw new ErroCoach('Não consegui registrar o pagamento. Nada foi alterado.');
+  const { data: atualizado, error } = await supabase.from('alunos').update({ pago_ate: novo }).eq('id', aluno.id).select('id');
+  if (error || !atualizado?.length) {
+    await supabase.from('pagamentos').delete().eq('id', pgto.id);
+    throw new ErroCoach('Não consegui avançar o vencimento. O pagamento foi desfeito; tente de novo.');
+  }
   return novo;
 }
 
 export async function mudarPedido(pedidoId: string, status: Pedido['status']): Promise<void> {
   if (!supabase) { demo.pedidos = demo.pedidos.map(p => (p.id === pedidoId ? { ...p, status } : p)); return; }
-  const { error } = await supabase.from('pedidos').update({ status }).eq('id', pedidoId);
-  if (error) throw new ErroCoach('Não consegui atualizar o pedido.');
+  const { data, error } = await supabase.from('pedidos').update({ status }).eq('id', pedidoId).select('id');
+  if (error || !data?.length) throw new ErroCoach('Não consegui atualizar o pedido. Nada foi alterado.');
 }
 
 export const OBJETIVOS: Objetivo[] = ['deficit', 'manutencao', 'ganho', 'recomposicao'];
@@ -281,8 +308,8 @@ export async function salvarDesconto(d: Omit<DescontoAluno, 'id'>): Promise<void
 
 export async function removerDesconto(alunoId: string): Promise<void> {
   if (!supabase) { demoSalvarDescontos(demoDescontos().filter(x => x.aluno_id !== alunoId)); return; }
-  const { error } = await supabase.from('descontos_aluno').delete().eq('aluno_id', alunoId);
-  if (error) throw new ErroCoach('Não consegui remover o desconto.');
+  const { data, error } = await supabase.from('descontos_aluno').delete().eq('aluno_id', alunoId).select('id');
+  if (error || !data?.length) throw new ErroCoach('Não consegui remover o desconto. Nada foi alterado.');
 }
 
 export async function lerConfigCoach(): Promise<Config> {
@@ -292,17 +319,15 @@ export async function lerConfigCoach(): Promise<Config> {
     .select('whatsapp,niveis,lema,versao_termo,mostrar_calorias,beneficios').eq('treinador_id', treinador).maybeSingle();
   if (error) throw new ErroCoach('Não consegui carregar as configurações. Confira se a migration 0006 já rodou no Supabase.');
   if (!data) return CONFIG_PADRAO;
-  const ben = (data.beneficios ?? {}) as Partial<Config['beneficios']>;
   return {
-    ...CONFIG_PADRAO, ...data,
     whatsapp: data.whatsapp || CONFIG_PADRAO.whatsapp,
+    niveis: niveisValidos(data.niveis),
+    lema: typeof data.lema === 'string' && data.lema ? data.lema : CONFIG_PADRAO.lema,
+    versao_termo: typeof data.versao_termo === 'string' && data.versao_termo ? data.versao_termo : CONFIG_PADRAO.versao_termo,
     mostrar_calorias: data.mostrar_calorias !== false,
-    beneficios: {
-      entrada: Array.isArray(ben.entrada) ? ben.entrada : CONFIG_PADRAO.beneficios.entrada,
-      preto: Array.isArray(ben.preto) ? ben.preto : CONFIG_PADRAO.beneficios.preto,
-      fosco: Array.isArray(ben.fosco) ? ben.fosco : CONFIG_PADRAO.beneficios.fosco,
-    },
-  } as Config;
+    // Só benefícios já salvos; campo vazio = nenhum benefício prometido.
+    beneficios: beneficiosValidos(data.beneficios),
+  };
 }
 
 export async function salvarConfigCoach(c: Config): Promise<void> {
@@ -312,9 +337,10 @@ export async function salvarConfigCoach(c: Config): Promise<void> {
   }
   const limpa: Config = { ...c, whatsapp: whatsapp || null, lema: c.lema.trim() || CONFIG_PADRAO.lema, versao_termo: c.versao_termo.trim() || CONFIG_PADRAO.versao_termo };
   if (!supabase) { demoSalvarConfig(limpa); return; }
-  const { error } = await supabase.from('config_treinador').update({
+  const { data, error } = await supabase.from('config_treinador').upsert({
+    treinador_id: await treinadorDoCoach(),
     whatsapp: limpa.whatsapp, lema: limpa.lema, versao_termo: limpa.versao_termo,
     mostrar_calorias: limpa.mostrar_calorias, beneficios: limpa.beneficios,
-  }).eq('treinador_id', await treinadorDoCoach());
-  if (error) throw new ErroCoach('Não consegui salvar as configurações.');
+  }, { onConflict: 'treinador_id' }).select('treinador_id');
+  if (error || !data?.length) throw new ErroCoach('Não consegui salvar as configurações. Nada foi alterado.');
 }

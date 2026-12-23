@@ -1,12 +1,13 @@
 import { Redirect, Tabs } from 'expo-router';
 import { useApp } from '../../lib/contexto.tsx';
 import { FONTES } from '../../lib/tema.ts';
-import { Carregando } from '../../ui/base.tsx';
+import { Carregando, TelaErro } from '../../ui/base.tsx';
 
 export default function Abas() {
   const app = useApp();
   if (app.carregando) return <Carregando />;
-  if (!app.aluno || !app.consentiu) return <Redirect href="/" />;
+  if (app.erro) return <TelaErro mensagem={app.erro} onRetry={() => { void app.recarregar(); }} />;
+  if (!app.aluno || !app.consentiu || app.aluno.status !== 'ativa') return <Redirect href="/" />;
   const c = app.cores;
   return (
     <Tabs

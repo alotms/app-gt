@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '../../lib/contexto.tsx';
-import { marcarTreinoHoje, demoTrocarTema } from '../../lib/dados.ts';
+import { marcarTreinoHoje, demoTrocarTema, sair } from '../../lib/dados.ts';
 import { MODO_DEMO } from '../../lib/supabase.ts';
 import { hojeLocal, primeiroNome } from '../../regras/regras.ts';
 import { Botao, Cartao, SeloNivel, Tela, Texto, Titulo, Carregando } from '../../ui/base.tsx';
@@ -14,6 +14,7 @@ export default function Inicio() {
   const [ocupado, setOcupado] = useState(false);
   const r = app.resumo, a = app.aluno, c = app.cores;
   if (!r || !a) return <Carregando />;
+  const ultimaResposta = app.checkins.find(x => x.resposta_coach);
 
   const treinouHoje = app.treinos.includes(hojeLocal());
   const p = r.proximo;
@@ -79,12 +80,21 @@ export default function Inicio() {
         <Botao titulo="Ver minha evolução" tipo="secundario" onPress={() => router.push('/evolucao')} />
       </Cartao>
 
+      {ultimaResposta ? (
+        <Cartao>
+          <Titulo tamanho={26}>Resposta da equipe</Titulo>
+          <Texto tamanho={14}>{ultimaResposta.resposta_coach}</Texto>
+          <Texto mudo tamanho={13}>Sobre seu Feedback Day de {ultimaResposta.data.split('-').reverse().slice(0, 2).join('/')}.</Texto>
+        </Cartao>
+      ) : null}
+
       <FaleComGT />
 
       <Botao titulo={treinouHoje ? 'Treino de hoje marcado' : 'Treinei hoje'} tipo={treinouHoje ? 'secundario' : 'principal'} onPress={treinei} ocupado={ocupado} desativado={treinouHoje} />
       {aviso ? <Texto mudo tamanho={14}>{aviso}</Texto> : null}
 
       <Botao titulo="Privacidade e lembretes" tipo="secundario" onPress={() => router.push('/privacidade')} />
+      <Botao titulo="Sair" tipo="secundario" onPress={async () => { await sair(); await app.recarregar(); router.replace('/entrar'); }} />
 
       <Titulo tamanho={30} cor={c.mudo}>{app.config?.lema ?? 'Um dia sim. Dois nunca.'}</Titulo>
 

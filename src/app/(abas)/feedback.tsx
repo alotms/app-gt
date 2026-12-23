@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '../../lib/contexto.tsx';
-import { enviarCheckin } from '../../lib/dados.ts';
+import { enviarCheckin, pesoValido, PESO_MIN, PESO_MAX } from '../../lib/dados.ts';
 import { FONTES } from '../../lib/tema.ts';
 import { Botao, Cartao, Tela, Texto, Titulo, Carregando } from '../../ui/base.tsx';
 
@@ -46,10 +46,11 @@ export default function Feedback() {
   async function enviar() {
     setOcupado(true); setErro(null);
     try {
-      const pesoN = peso ? Number(peso.replace(',', '.')) : null;
+      const pesoN = peso.trim() ? Number(peso.replace(',', '.')) : null;
+      if (!pesoValido(pesoN)) { setErro(`Confira o peso: use um valor entre ${PESO_MIN} e ${PESO_MAX} kg, ou deixe vazio.`); setOcupado(false); return; }
       await enviarCheckin(app.aluno!, {
         treino: notas.treino!, dieta: notas.dieta!, sono: notas.sono, energia: notas.energia,
-        peso: pesoN && !Number.isNaN(pesoN) ? pesoN : null,
+        peso: pesoN,
         treinos_semana: qtd ? Math.max(0, Math.min(14, parseInt(qtd, 10) || 0)) : null,
         texto: texto.trim() || null,
       });
@@ -74,10 +75,18 @@ export default function Feedback() {
     );
   }
 
+  const respostaAnterior = app.checkins.find(x => x.resposta_coach);
   return (
     <Tela>
       <Titulo>Feedback Day</Titulo>
       <Texto mudo>Seja sincero(a): é com isso que ajustamos seu treino e sua dieta.</Texto>
+      {respostaAnterior ? (
+        <Cartao>
+          <Texto forte tamanho={14}>Última resposta da equipe</Texto>
+          <Texto tamanho={14}>{respostaAnterior.resposta_coach}</Texto>
+          <Texto mudo tamanho={13}>Feedback de {respostaAnterior.data.split('-').reverse().slice(0, 2).join('/')} · treino {respostaAnterior.treino} · dieta {respostaAnterior.dieta}</Texto>
+        </Cartao>
+      ) : null}
       <Cartao style={{ gap: 16 }}>
         {(Object.keys(ROTULOS) as Nota[]).map(k => (
           <Escala key={k} rotulo={ROTULOS[k]} valor={notas[k]} onChange={n => setNotas(x => ({ ...x, [k]: n }))} />

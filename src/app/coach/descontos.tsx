@@ -23,10 +23,10 @@ export default function Descontos() {
   const [form, setForm] = useState({ tipo: 'pct' as 'pct' | 'rs', valor: '', motivo: 'Fidelidade', obs: '', validade: '' });
   const [ocupado, setOcupado] = useState(false);
 
-  const carregar = useCallback(() => { panorama().then(setP).catch(e => setErro((e as Error).message)); }, []);
+  const carregar = useCallback(() => { setErro(null); panorama().then(setP).catch(e => setErro((e as Error).message)); }, []);
   useFocusEffect(carregar);
 
-  if (!p) return <PaginaCoach titulo="Descontos">{erro ? <Texto>{erro}</Texto> : <Carregando />}</PaginaCoach>;
+  if (!p) return <PaginaCoach titulo="Descontos">{erro ? <><Texto>{erro}</Texto><Botao titulo="Tentar de novo" tipo="secundario" onPress={carregar} /></> : <Carregando />}</PaginaCoach>;
   const hoje = hojeLocal();
   const ativos = p.alunos.filter(a => a.status === 'ativa');
   const descDe = (id: string) => p.descontos.find(d => d.aluno_id === id);
@@ -100,7 +100,7 @@ export default function Descontos() {
                     onChangeText={obs => setForm(f => ({ ...f, obs }))} />
                   <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                     <View style={{ flexGrow: 1, flexBasis: 160 }}><Botao titulo="Salvar desconto" ocupado={ocupado} onPress={() => salvar(a.id)} /></View>
-                    {d ? <View style={{ flexGrow: 1, flexBasis: 160 }}><Botao titulo="Remover desconto" tipo="secundario" onPress={async () => { await removerDesconto(a.id); setEditando(null); carregar(); }} /></View> : null}
+                    {d ? <View style={{ flexGrow: 1, flexBasis: 160 }}><Botao titulo="Remover desconto" tipo="secundario" onPress={async () => { try { await removerDesconto(a.id); setEditando(null); carregar(); } catch (e) { setErro((e as Error).message); } }} /></View> : null}
                     <View style={{ flexGrow: 1, flexBasis: 120 }}><Botao titulo="Cancelar" tipo="secundario" onPress={() => setEditando(null)} /></View>
                   </View>
                 </View>

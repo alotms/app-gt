@@ -21,14 +21,16 @@ export default function Configuracoes() {
   const [salvo, setSalvo] = useState(false);
   const [ocupado, setOcupado] = useState(false);
 
-  useFocusEffect(useCallback(() => {
+  const carregar = useCallback(() => {
+    setErro(null);
     lerConfigCoach().then(x => {
       setCfg(x);
       setBeneficios({ entrada: x.beneficios.entrada.join('\n'), preto: x.beneficios.preto.join('\n'), fosco: x.beneficios.fosco.join('\n') });
     }).catch(e => setErro((e as Error).message));
-  }, []));
+  }, []);
+  useFocusEffect(carregar);
 
-  if (!cfg) return <PaginaCoach titulo="Configurações">{erro ? <Texto>{erro}</Texto> : <Carregando />}</PaginaCoach>;
+  if (!cfg) return <PaginaCoach titulo="Configurações">{erro ? <><Texto>{erro}</Texto><Botao titulo="Tentar de novo" tipo="secundario" onPress={carregar} /></> : <Carregando />}</PaginaCoach>;
   const mudar = (patch: Partial<Config>) => { setSalvo(false); setCfg(x => (x ? { ...x, ...patch } : x)); };
 
   return (
@@ -52,7 +54,7 @@ export default function Configuracoes() {
         </Pressable>
       </Bloco>
 
-      <Bloco titulo="Benefícios dos níveis" dica="Um benefício por linha. O que salvar aqui é o que a tela Nível da aluna mostra. Texto atual é o rascunho do protótipo, ainda a confirmar.">
+      <Bloco titulo="Benefícios dos níveis" dica="Um benefício por linha. Só o que você salvar aqui aparece na tela Nível da aluna — campo vazio não promete nada. Preencha só benefícios confirmados pela equipe.">
         {NIVEIS.map(id => (
           <Campo key={id} rotulo={`Nível ${nomeNivel(id, 'ela')} / ${nomeNivel(id, 'ele')}`} value={beneficios[id]} multiline
             style={{ flexBasis: '100%', width: '100%', flexShrink: 1 }}

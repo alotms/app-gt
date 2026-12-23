@@ -4,7 +4,7 @@ import { nomeNivel } from '../../regras/regras.ts';
 import { Carregando, Cartao, SeloNivel, Tela, Texto, Titulo, n1 } from '../../ui/base.tsx';
 
 // Nível: sobe com meses de GT e constância no Feedback Day. Recompensa por comportamento, não por quilos.
-// Benefícios vêm da config do coach (Configurações); rascunho do protótipo até a equipe confirmar.
+// Benefícios só aparecem se o coach salvar em Configurações; sem isso, texto neutro sem promessa.
 export default function TelaNivel() {
   const app = useApp();
   const r = app.resumo, a = app.aluno, c = app.cores;

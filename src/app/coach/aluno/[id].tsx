@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Image, Linking, Pressable, Text, View } from 'react-native';
+import { Image, Linking, Platform, Pressable, Share, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useApp } from '../../../lib/contexto.tsx';
 import {
@@ -21,10 +21,15 @@ export default function FichaAluno() {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [confirmaPgto, setConfirmaPgto] = useState(false);
-  const carregar = useCallback(() => { ficha(String(id)).then(setF).catch(e => setErro((e as Error).message)); }, [id]);
+  const [linkConvite, setLinkConvite] = useState<string | null>(null);
+  const carregar = useCallback(() => { setErro(null); ficha(String(id)).then(setF).catch(e => setErro((e as Error).message)); }, [id]);
   useFocusEffect(carregar);
 
-  if (!f) return <PaginaCoach titulo="Aluno"><Texto mudo>{erro ?? 'Carregando…'}</Texto></PaginaCoach>;
+  if (!f) return (
+    <PaginaCoach titulo="Aluno">
+      {erro ? <><Texto>{erro}</Texto><Botao titulo="Tentar de novo" tipo="secundario" onPress={carregar} /></> : <Texto mudo>Carregando…</Texto>}
+    </PaginaCoach>
+  );
   const a = f.aluno;
   const hoje = hojeLocal();
   const r = resumir(a, f.checkins);
@@ -39,9 +44,29 @@ export default function FichaAluno() {
   async function convite() {
     try {
       const link = await criarConvite(a);
-      await Linking.openURL(linkWhatsApp(a.whatsapp, `Oi, ${primeiroNome(a.nome)}! Seu App GT chegou. Entre por este link para ativar (vale 7 dias): ${link}`));
-      setAviso('Convite gerado e WhatsApp aberto.');
+      setLinkConvite(link);
+      if (!a.whatsapp) {
+        setAviso('Convite gerado. Este aluno não tem WhatsApp cadastrado — copie o link abaixo e envie pelo canal que preferir. Links anteriores foram invalidados.');
+        return;
+      }
+      try {
+        await Linking.openURL(linkWhatsApp(a.whatsapp, `Oi, ${primeiroNome(a.nome)}! Seu App GT chegou. Entre por este link para ativar (vale 7 dias): ${link}`));
+        setAviso('Convite gerado e WhatsApp aberto. Links anteriores foram invalidados; o link também está abaixo para copiar.');
+      } catch {
+        setAviso('Convite gerado, mas não consegui abrir o WhatsApp. Copie o link abaixo e envie manualmente.');
+      }
     } catch (e) { setAviso((e as Error).message); }
+  }
+  async function copiarConvite() {
+    if (!linkConvite) return;
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(linkConvite);
+        setAviso('Link do convite copiado.');
+      } else {
+        await Share.share({ message: linkConvite });
+      }
+    } catch { setAviso('Não consegui copiar. Selecione o link abaixo e copie manualmente.'); }
   }
   async function pagar() {
     if (!confirmaPgto) { setConfirmaPgto(true); return; }
@@ -61,12 +86,18 @@ export default function FichaAluno() {
       {r.risco.motivos.length ? <Texto tamanho={14} style={{ color: COR_RISCO[r.risco.faixa] }}>{r.risco.motivos.join(' · ')}</Texto> : null}
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <View style={{ flexGrow: 1, flexBasis: 150 }}><Botao titulo="WhatsApp" onPress={() => Linking.openURL(linkWhatsApp(a.whatsapp, `Oi, ${primeiroNome(a.nome)}!`))} /></View>
+        <View style={{ flexGrow: 1, flexBasis: 150 }}><Botao titulo="WhatsApp" onPress={() => { if (!a.whatsapp) { setAviso('Este aluno não tem WhatsApp cadastrado. Edite o cadastro para adicionar.'); return; } Linking.openURL(linkWhatsApp(a.whatsapp, `Oi, ${primeiroNome(a.nome)}!`)).catch(() => setAviso('Não consegui abrir o WhatsApp neste aparelho.')); }} /></View>
         {a.user_id ? null : <View style={{ flexGrow: 1, flexBasis: 150 }}><Botao titulo="Enviar convite do app" tipo="secundario" onPress={convite} /></View>}
         <View style={{ flexGrow: 1, flexBasis: 150 }}><Botao titulo={confirmaPgto ? `Confirmar ${brl(a.valor_mensal)}` : 'Registrar pagamento'} tipo="secundario" onPress={pagar} /></View>
         <View style={{ flexGrow: 1, flexBasis: 150 }}><Botao titulo="Editar cadastro" tipo="secundario" onPress={() => router.push({ pathname: '/coach/cadastro', params: { id: a.id } })} /></View>
       </View>
       {aviso ? <Texto mudo tamanho={14}>{aviso}</Texto> : null}
+      {linkConvite ? (
+        <View style={{ gap: 8 }}>
+          <Text selectable style={{ fontFamily: FONTES.texto, fontSize: 14, color: c.destaqueClaro }}>{linkConvite}</Text>
+          <Botao titulo="Copiar link do convite" tipo="secundario" onPress={copiarConvite} />
+        </View>
+      ) : null}
 
       <Grade base={160}>
         <Numero rotulo="Peso" valor={`${n1(ev.pesoInicial)} → ${n1(ev.pesoAtual)}`} />
@@ -101,7 +132,7 @@ export default function FichaAluno() {
         <Bloco titulo="Pedidos" contagem={f.pedidos.length}>
           {f.pedidos.map(p => (
             <Linha key={p.id} titulo={`${p.tipo} · ${p.status}`} sub={[Object.entries(p.opcoes).map(([k, v]) => `${k}: ${String(v)}`).join(' · '), p.texto].filter(Boolean).join(' — ')}
-              direita={p.status !== 'resolvido' ? <Pressable onPress={async () => { await mudarPedido(p.id, 'resolvido'); carregar(); }} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={{ color: c.destaqueClaro, fontFamily: FONTES.textoForte }}>Resolvido</Text></Pressable> : undefined} />
+              direita={p.status !== 'resolvido' ? <Pressable onPress={async () => { try { await mudarPedido(p.id, 'resolvido'); carregar(); } catch (e) { setAviso((e as Error).message); } }} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={{ color: c.destaqueClaro, fontFamily: FONTES.textoForte }}>Resolvido</Text></Pressable> : undefined} />
           ))}
         </Bloco>
       ) : null}
@@ -186,17 +217,25 @@ function FeedbackItem({ ck, onFeito }: { ck: CheckinCoach; onFeito: () => void }
   const { cores } = useApp();
   const [texto, setTexto] = useState('');
   const [abrir, setAbrir] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: cores.linha, paddingVertical: 10, gap: 4 }}>
       <Texto forte>{dataBR(ck.data)} · treino {ck.treino} · dieta {ck.dieta}{ck.sono !== null ? ` · sono ${ck.sono}` : ''}{ck.energia !== null ? ` · energia ${ck.energia}` : ''}{ck.peso ? ` · ${String(ck.peso).replace('.', ',')} kg` : ''}</Texto>
-      {ck.texto ? <Texto tamanho={14}>"{ck.texto}"</Texto> : null}
+      {ck.texto ? <Texto tamanho={14}>{'"'}{ck.texto}{'"'}</Texto> : null}
       {ck.resposta_coach ? <Texto mudo tamanho={14}>Resposta: {ck.resposta_coach}</Texto> : abrir ? (
         <View style={{ gap: 8 }}>
           <Campo rotulo="Sua resposta" value={texto} onChangeText={setTexto} multiline />
-          <Botao titulo="Enviar resposta" onPress={async () => { if (!texto.trim()) return; await responderCheckin(ck.id, texto.trim()); onFeito(); }} desativado={!texto.trim()} />
+          {erro ? <Texto tamanho={14} style={{ color: '#ff6b6b' }}>{erro}</Texto> : null}
+          <Botao titulo="Enviar resposta" ocupado={ocupado} onPress={async () => {
+            if (!texto.trim()) return;
+            setOcupado(true); setErro(null);
+            try { await responderCheckin(ck.id, texto.trim()); onFeito(); }
+            catch (e) { setErro((e as Error).message); setOcupado(false); }
+          }} desativado={!texto.trim()} />
         </View>
       ) : (
-        <Pressable onPress={() => setAbrir(true)} accessibilityRole="button" style={{ minHeight: 40, justifyContent: 'center' }}>
+        <Pressable onPress={() => setAbrir(true)} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
           <Text style={{ color: cores.destaqueClaro, fontFamily: FONTES.textoForte }}>Responder</Text>
         </Pressable>
       )}

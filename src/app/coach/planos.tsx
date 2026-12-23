@@ -25,26 +25,28 @@ export default function Planos() {
   const [salvo, setSalvo] = useState(false);
   const [ocupado, setOcupado] = useState(false);
 
-  useFocusEffect(useCallback(() => {
+  const carregar = useCallback(() => {
+    setErro(null);
     lerPlanos().then(setPlanos).catch(e => setErro((e as Error).message));
     panorama().then(p => {
       const m: Record<string, number> = {};
       for (const a of p.alunos) if (a.status === 'ativa') m[a.plano] = (m[a.plano] ?? 0) + 1;
       setContagem(m);
-    }).catch(() => {});
-  }, []));
+    }).catch(e => setErro(`Não consegui contar os alunos por plano: ${(e as Error).message}`));
+  }, []);
+  useFocusEffect(carregar);
 
   const mudar = (i: number, patch: Partial<PlanoConfig>) => {
     setSalvo(false);
     setPlanos(ps => (ps ? ps.map((p, j) => (j === i ? { ...p, ...patch } : p)) : ps));
   };
 
-  if (!planos) return <PaginaCoach titulo="Planos">{erro ? <Texto>{erro}</Texto> : <Carregando />}</PaginaCoach>;
+  if (!planos) return <PaginaCoach titulo="Planos">{erro ? <><Texto>{erro}</Texto><Botao titulo="Tentar de novo" tipo="secundario" onPress={carregar} /></> : <Carregando />}</PaginaCoach>;
 
   return (
     <PaginaCoach titulo="Planos">
       <Texto mudo tamanho={14}>
-        Valores preenchidos pela equipe. Campo vazio fica como “a definir” e nenhum preço aparece para a aluna por enquanto.
+        Valores preenchidos pela equipe. Campo vazio fica como “a definir” e nenhum preço aparece para a aluna. O interruptor controla quais planos ela vê na renovação.
       </Texto>
       <Grade>
         {planos.map((p, i) => (

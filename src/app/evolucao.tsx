@@ -8,7 +8,7 @@ import {
   hojeLocal, diasEntre, segundaDaSemana, media, evolucaoGeral, metricasPorEtapa,
   NOME_OBJETIVO, type CheckinEvolucao, type Data, type MetricaEtapa,
 } from '../regras/regras.ts';
-import { Botao, Carregando, Cartao, Tela, Texto, Titulo, n1 } from '../ui/base.tsx';
+import { Botao, Carregando, Cartao, Tela, TelaErro, Texto, Titulo, n1 } from '../ui/base.tsx';
 
 const dataBR = (d: Data) => d.split('-').reverse().join('/');
 const kg = (v: number | null) => (v === null ? '—' : `${v > 0 ? '+' : ''}${n1(v)} kg`);
@@ -22,14 +22,17 @@ export default function Evolucao() {
   const [erro, setErro] = useState<string | null>(null);
   const [abertas, setAbertas] = useState<Record<string, boolean>>({});
 
+  const [erroEnvios, setErroEnvios] = useState<string | null>(null);
+  const [recarga, setRecarga] = useState(0);
   useEffect(() => {
     if (!app.aluno) return;
     minhasEtapas(app.aluno.id).then(setEtapas).catch(e => setErro((e as Error).message));
-    meusEnviosFotos(app.aluno.id).then(setEnvios).catch(() => {});
-  }, [app.aluno?.id]);
+    meusEnviosFotos(app.aluno.id).then(setEnvios).catch(e => setErroEnvios((e as Error).message));
+  }, [app.aluno?.id, recarga]);
 
   if (app.carregando) return <Carregando />;
-  if (!app.aluno || !app.consentiu) return <Redirect href="/" />;
+  if (app.erro) return <TelaErro mensagem={app.erro} onRetry={() => { void app.recarregar(); }} />;
+  if (!app.aluno || !app.consentiu || app.aluno.status !== 'ativa') return <Redirect href="/" />;
   const hoje = hojeLocal();
   const mostrarCalorias = app.config?.mostrar_calorias !== false;
   const checkins: CheckinEvolucao[] = app.checkins;
@@ -64,7 +67,18 @@ export default function Evolucao() {
       )}
 
       <Titulo tamanho={30}>Linha do tempo</Titulo>
-      {erro ? <Texto tamanho={14}>{erro}</Texto>
+      {erroEnvios ? (
+        <Cartao style={{ borderWidth: 1, borderColor: '#ff6b6b' }}>
+          <Texto tamanho={14}>{erroEnvios}</Texto>
+          <Botao titulo="Tentar de novo" tipo="secundario" onPress={() => setRecarga(v => v + 1)} />
+        </Cartao>
+      ) : null}
+      {erro ? (
+        <Cartao style={{ borderWidth: 1, borderColor: '#ff6b6b' }}>
+          <Texto tamanho={14}>{erro}</Texto>
+          <Botao titulo="Tentar de novo" tipo="secundario" onPress={() => setRecarga(v => v + 1)} />
+        </Cartao>
+      )
         : etapas === null ? <Texto mudo tamanho={14}>Carregando suas etapas…</Texto>
         : metricas.length === 0 ? (
           <Cartao>
@@ -105,6 +119,17 @@ export default function Evolucao() {
             </View>
           );
         })}
+      {(() => {
+        const fora = envios.filter(v => !metricas.some(m => v.data >= m.etapa.inicio && v.data <= m.fimEfetivo));
+        if (!fora.length) return null;
+        return (
+          <>
+            <Titulo tamanho={26}>Envios de fotos</Titulo>
+            <Texto mudo tamanho={13}>Envios que não caem dentro de uma etapa aparecem aqui, para nada sumir da sua evolução.</Texto>
+            {fora.map(v => <CartaoFotos key={v.id} envio={v} />)}
+          </>
+        );
+      })()}
     </Tela>
   );
 }

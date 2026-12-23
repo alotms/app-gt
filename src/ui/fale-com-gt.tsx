@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Linking, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useApp } from '../lib/contexto.tsx';
-import { registrarPedido, WHATSAPP_GT_PADRAO, type TipoPedido } from '../lib/dados.ts';
+import { registrarPedidoMelhorEsforco, WHATSAPP_GT_PADRAO, type TipoPedido } from '../lib/dados.ts';
 import { linkWhatsApp } from '../regras/regras.ts';
 import { FONTES } from '../lib/tema.ts';
 import { Botao, Cartao, Texto, Titulo } from './base.tsx';
@@ -93,18 +93,20 @@ export function FaleComGT() {
       const v = sel[g.rotulo];
       if (Array.isArray(v) ? v.length : v) opcoes[g.rotulo] = v;
     }
-    try {
-      await registrarPedido(a!, tipo, opcoes, texto.trim() || null);
-    } catch (e) {
-      setErro((e as Error).message);
-      setEnviando(false);
-      return;
-    }
+    // WhatsApp independente do banco: grava em paralelo, melhor esforço.
+    const msg = mensagem();
+    const registro = registrarPedidoMelhorEsforco(a!, tipo, opcoes, texto.trim() || null);
     const numero = app.config?.whatsapp || WHATSAPP_GT_PADRAO;
+    let abriu = true;
+    try { await Linking.openURL(linkWhatsApp(numero, msg)); } catch { abriu = false; }
+    const gravou = await registro;
     setTipo(null);
-    setConfirmacao(`Pedido registrado: ${def.titulo}. Ele já aparece no painel da equipe — agora é só confirmar o envio no WhatsApp.`);
+    setConfirmacao(
+      abriu && gravou ? `Pedido registrado: ${def.titulo}. Ele já aparece no painel da equipe — agora é só confirmar o envio no WhatsApp.`
+      : abriu ? `WhatsApp aberto com seu pedido (${def.titulo}) — é só confirmar o envio. O registro no painel falhou agora.`
+      : gravou ? `Pedido registrado no painel da equipe (${def.titulo}). Não consegui abrir o WhatsApp neste aparelho.`
+      : 'Não consegui abrir o WhatsApp nem registrar o pedido. Verifique a internet e tente de novo.');
     setEnviando(false);
-    try { await Linking.openURL(linkWhatsApp(numero, mensagem())); } catch { /* pedido já registrado; WhatsApp é o caminho rápido, não o único */ }
   }
 
   return (

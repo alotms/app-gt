@@ -3,8 +3,8 @@ import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useApp } from '../lib/contexto.tsx';
 import {
-  excluirMinhaConta, minhasPreferenciasNotificacao, registrarTokenPush, salvarPreferenciasNotificacao,
-  type PreferenciasNotificacao,
+  excluirMinhaConta, minhasPreferenciasNotificacao, registrarTokenPush, revogarConsentimento,
+  sair, salvarPreferenciasNotificacao, type PreferenciasNotificacao,
 } from '../lib/dados.ts';
 import { agendarLembretes, estadoPermissao, pedirPermissao, tokenPushDoAparelho, SUPORTA_NOTIFICACAO, type EstadoPermissao } from '../lib/notificacoes.ts';
 import { MODO_DEMO } from '../lib/supabase.ts';
@@ -14,8 +14,7 @@ import { Botao, Carregando, Cartao, Tela, Texto, Titulo } from '../ui/base.tsx';
 const DIAS: Array<[number, string]> = [[1, 'Dom'], [2, 'Seg'], [3, 'Ter'], [4, 'Qua'], [5, 'Qui'], [6, 'Sex'], [7, 'Sáb']];
 const HORARIOS = [7, 9, 12, 17, 19, 21];
 
-// Privacidade (LGPD), lembretes do Feedback Day e exclusão de conta.
-// Texto em rascunho, aguardando revisão do advogado antes do piloto.
+// Privacidade (LGPD), lembretes do Feedback Day, retirada de consentimento e exclusão de conta.
 export default function Privacidade() {
   const app = useApp();
   const c = app.cores;
@@ -25,10 +24,12 @@ export default function Privacidade() {
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [confirmacao, setConfirmacao] = useState('');
+  const [confirmaRevogar, setConfirmaRevogar] = useState(false);
 
   useFocusEffect(useCallback(() => {
     if (!app.aluno) return;
-    minhasPreferenciasNotificacao(app.aluno.id).then(setPrefs).catch(() => setPrefs(null));
+    minhasPreferenciasNotificacao(app.aluno.id).then(setPrefs)
+      .catch(e => { setPrefs(null); setErro((e as Error).message); });
     estadoPermissao().then(setPermissao).catch(() => setPermissao(null));
   }, [app.aluno]));
 
@@ -40,10 +41,23 @@ export default function Privacidade() {
     setPrefs(novas); setAviso(null); setErro(null);
     try {
       await salvarPreferenciasNotificacao(aluno, novas);
+      if (!SUPORTA_NOTIFICACAO) {
+        setAviso('Preferências salvas. Na web não há notificação do aparelho; no app do celular os lembretes chegam como notificação.');
+        return;
+      }
+      if (!novas.ativo) {
+        await agendarLembretes(novas);
+        setAviso('Lembretes desligados. Você pode religar quando quiser.');
+        return;
+      }
+      const estado = await estadoPermissao();
+      setPermissao(estado);
+      if (estado !== 'granted') {
+        setAviso('Preferências salvas, mas sem a permissão do aparelho nenhum lembrete chega. Toque em "Ativar notificações neste aparelho".');
+        return;
+      }
       const n = await agendarLembretes(novas);
-      setAviso(SUPORTA_NOTIFICACAO
-        ? (novas.ativo && n ? `Lembretes salvos: ${n} por semana, às ${novas.hora}h.` : 'Lembretes desligados. Você pode religar quando quiser.')
-        : 'Preferências salvas. No celular, os lembretes chegam como notificação; aqui na web é só a simulação.');
+      setAviso(n ? `Lembretes ativos: ${n} por semana, às ${novas.hora}h.` : 'Nenhum dia escolhido: nenhum lembrete agendado.');
     } catch (e) { setErro((e as Error).message); }
   }
 
@@ -55,8 +69,10 @@ export default function Privacidade() {
       if (estado === 'granted') {
         const token = await tokenPushDoAparelho();
         if (token) await registrarTokenPush(aluno, token, Platform.OS);
-        if (prefs) await agendarLembretes(prefs);
-        setAviso('Notificações ativadas neste aparelho. Só lembretes do Feedback Day e recados da equipe.');
+        const n = prefs ? await agendarLembretes(prefs) : 0;
+        setAviso(n
+          ? `Notificações ativadas neste aparelho: ${n} lembrete(s) do Feedback Day por semana. Só isso — nada de cobrança.`
+          : 'Permissão concedida. Escolha os dias e o horário abaixo para agendar os lembretes do Feedback Day.');
       } else if (estado === 'web') {
         setAviso('Na web não há notificação do aparelho. No app do celular, este botão pede a permissão do sistema.');
       } else {
@@ -64,6 +80,16 @@ export default function Privacidade() {
       }
     } catch (e) { setErro((e as Error).message); }
     setOcupado(false);
+  }
+
+  async function revogar() {
+    if (!confirmaRevogar) { setConfirmaRevogar(true); return; }
+    setOcupado(true); setErro(null);
+    try {
+      await revogarConsentimento(aluno);
+      await app.recarregar();
+      router.replace('/termo');
+    } catch (e) { setErro((e as Error).message); setOcupado(false); }
   }
 
   async function excluir() {
@@ -85,7 +111,7 @@ export default function Privacidade() {
 
   return (
     <Tela>
-      <Botao titulo="← Voltar" tipo="secundario" onPress={() => router.back()} />
+      <Botao titulo="← Voltar" tipo="secundario" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
       <View>
         <Titulo>Privacidade e lembretes</Titulo>
         <Texto mudo tamanho={14}>Seus dados, suas regras. Aqui você controla os lembretes e pode apagar tudo, se quiser.</Texto>
@@ -141,7 +167,7 @@ export default function Privacidade() {
               ))}
             </View>
           </>
-        ) : <Carregando />}
+        ) : erro ? <Botao titulo="Tentar carregar os lembretes de novo" tipo="secundario" onPress={() => { setErro(null); minhasPreferenciasNotificacao(aluno.id).then(setPrefs).catch(e => setErro((e as Error).message)); }} /> : <Carregando />}
       </Cartao>
 
       <Cartao>
@@ -149,16 +175,20 @@ export default function Privacidade() {
         <Texto forte tamanho={14}>Dados de cadastro</Texto>
         <Texto tamanho={14}>Nome, e-mail, WhatsApp, plano e datas do seu acompanhamento.</Texto>
         <Texto forte tamanho={14}>Dados de saúde (com seu consentimento)</Texto>
-        <Texto tamanho={14}>Peso, notas de treino, dieta, sono e energia, treinos marcados e as fotos de avaliação que você envia. As fotos ficam em pasta privada: só você e a equipe da GT veem, por links temporários.</Texto>
-        <Texto forte tamanho={14}>Uso do app</Texto>
-        <Texto tamanho={14}>Feedback Days, pedidos (SOS, conversa, aula, avaliação, renovação), protocolos SOS, pagamentos registrados pela equipe e o token de notificação deste aparelho.</Texto>
+        <Texto tamanho={14}>Peso, notas de treino, dieta, sono e energia, treinos marcados, etapas do protocolo (calorias e macros) e as fotos corporais de avaliação (frente, lado e costas). As fotos ficam em pasta privada: só você e a equipe da GT veem, por links temporários de curta duração.</Texto>
+        <Texto forte tamanho={14}>SOS e pedidos</Texto>
+        <Texto tamanho={14}>Situações do SOS Anti-Recaída (incluindo TPM/ciclo, ansiedade, doença, dor ou lesão), protocolos de 7 dias e pedidos de conversa, aula, avaliação e renovação. Em doença, dor ou lesão, siga sempre o seu médico.</Texto>
+        <Texto forte tamanho={14}>Pagamentos e plano</Texto>
+        <Texto tamanho={14}>Pagamentos registrados pela equipe (data, competência e valor), vencimentos e desconto. Não há pagamento no app nem guardamos dados de cartão.</Texto>
         <Texto forte tamanho={14}>Para quê</Texto>
-        <Texto tamanho={14}>Ajustar seu treino e sua dieta, calcular sequência, nível e Fatura, te lembrar do Feedback Day e te dar suporte. Não vendemos nem compartilhamos seus dados com terceiros para publicidade.</Texto>
+        <Texto tamanho={14}>Ajustar seu treino e sua dieta, avaliar suas fotos, calcular sequência, nível e Fatura, te lembrar do Feedback Day e te dar suporte. Não vendemos dados nem usamos para publicidade.</Texto>
+        <Texto forte tamanho={14}>Operadores</Texto>
+        <Texto tamanho={14}>Supabase (banco, login e fotos privadas, região de São Paulo), Resend (e-mail do código de entrada) e WhatsApp/Meta (quando você abre a conversa com a equipe).</Texto>
         <Texto forte tamanho={14}>Seus direitos (LGPD)</Texto>
-        <Texto tamanho={14}>Você pode pedir para ver, corrigir ou apagar seus dados, e retirar o consentimento, a qualquer momento — pelo app ou falando com a equipe no WhatsApp.</Texto>
-        <Texto mudo tamanho={12}>
-          Política de privacidade em rascunho (versão do termo {app.config?.versao_termo ?? '2027-01'}), aguardando revisão do advogado antes do piloto.
-        </Texto>
+        <Texto tamanho={14}>Confirmar, acessar, corrigir, anonimizar, bloquear, eliminar e portar seus dados, saber com quem compartilhamos e retirar o consentimento — a qualquer momento, pelo app ou falando com a equipe no WhatsApp.</Texto>
+        <Texto mudo tamanho={12}>Versão do termo: {app.config?.versao_termo ?? '2026-12'} · GT Brandt Team, Campo Grande/MS.</Texto>
+        <Botao titulo={confirmaRevogar ? 'Confirmar retirada do consentimento' : 'Retirar meu consentimento'} tipo="secundario" ocupado={ocupado} onPress={revogar} />
+        {confirmaRevogar ? <Texto mudo tamanho={13}>Ao retirar, o app para de tratar seus dados de saúde e volta a pedir o termo. Seus dados já guardados continuam até você excluir a conta ou pedir a eliminação à equipe.</Texto> : null}
       </Cartao>
 
       <Cartao style={{ borderWidth: 1, borderColor: '#ff6b6b' }}>
@@ -176,6 +206,7 @@ export default function Privacidade() {
           desativado={confirmacao.trim().toUpperCase() !== 'EXCLUIR'} ocupado={ocupado} onPress={excluir} />
       </Cartao>
 
+      <Botao titulo="Sair da conta neste aparelho" tipo="secundario" onPress={async () => { await sair(); await app.recarregar(); router.replace('/entrar'); }} />
       {aviso ? <Texto tamanho={14}>{aviso}</Texto> : null}
       {erro ? <Texto tamanho={14} style={{ color: '#ff6b6b' }}>{erro}</Texto> : null}
     </Tela>

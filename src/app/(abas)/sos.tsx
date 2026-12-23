@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 import { useApp } from '../../lib/contexto.tsx';
 import {
-  alternarDiaSos, iniciarProtocoloSos, meusProtocolosSos, registrarPedido,
+  alternarDiaSos, iniciarProtocoloSos, meusProtocolosSos, registrarPedidoMelhorEsforco,
   WHATSAPP_GT_PADRAO, type CenarioSos, type ProtocoloSos,
 } from '../../lib/dados.ts';
 import { diasEntre, hojeLocal, linkWhatsApp } from '../../regras/regras.ts';
@@ -62,7 +62,7 @@ export default function TelaSos() {
     meusProtocolosSos(a.id).then(lista => {
       const ativo = lista.find(p => !p.concluido_em) ?? null;
       if (vivo && ativo) { setProtocolo(ativo); setCenario(ativo.cenario); }
-    }).catch(() => { /* sem protocolo carregado, a tela segue utilizável */ });
+    }).catch(e => { if (vivo) setErro(`Não consegui carregar seu protocolo: ${(e as Error).message} Você ainda pode falar com a equipe.`); });
     return () => { vivo = false; };
   }, [a]);
 
@@ -80,15 +80,20 @@ export default function TelaSos() {
   }
 
   async function pedirAjuda(situacao: string | null) {
-    setOcupado(true); setErro(null);
-    try {
-      await registrarPedido(a!, 'sos', situacao ? { 'Situação': situacao, 'Origem': 'SOS Anti-Recaída' } : { 'Origem': 'SOS Anti-Recaída' }, null);
-    } catch (e) {
-      setErro((e as Error).message); setOcupado(false); return;
-    }
-    setConfirmacao('Pedido registrado: ele já aparece no painel da equipe — agora é só confirmar o envio no WhatsApp.');
+    // WhatsApp primeiro e independente do banco: emergência não espera o Supabase.
+    setOcupado(true); setErro(null); setConfirmacao(null);
+    const registro = registrarPedidoMelhorEsforco(a!, 'sos',
+      situacao ? { 'Situação': situacao, 'Origem': 'SOS Anti-Recaída' } : { 'Origem': 'SOS Anti-Recaída' }, null);
+    let abriu = true;
+    try { await Linking.openURL(linkWhatsApp(app.config?.whatsapp || WHATSAPP_GT_PADRAO, mensagem(situacao))); }
+    catch { abriu = false; }
+    const gravou = await registro;
+    setConfirmacao(
+      abriu && gravou ? 'Pedido registrado no painel da equipe e WhatsApp aberto — é só confirmar o envio por lá.'
+      : abriu ? 'WhatsApp aberto com sua mensagem — é só confirmar o envio. (O registro no painel falhou agora, mas a equipe recebe pelo WhatsApp.)'
+      : gravou ? 'Pedido registrado no painel da equipe. Não consegui abrir o WhatsApp neste aparelho — chame a equipe pelo seu WhatsApp.'
+      : 'Não consegui abrir o WhatsApp nem registrar o pedido. Verifique a internet e tente de novo, ou chame a equipe direto no WhatsApp.');
     setOcupado(false);
-    try { await Linking.openURL(linkWhatsApp(app.config?.whatsapp || WHATSAPP_GT_PADRAO, mensagem(situacao))); } catch { /* pedido já registrado */ }
   }
 
   async function comecar() {

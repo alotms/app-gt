@@ -12,12 +12,6 @@ export interface Checkin {
   peso: number | null; treinos_semana: number | null; texto: string | null; resposta_coach?: string | null;
 }
 export type BeneficiosNiveis = Record<NivelId, string[]>;
-/** Rascunho do protótipo, editável pelo coach em Configurações. Ainda não confirmado pela equipe. */
-export const BENEFICIOS_RASCUNHO: BeneficiosNiveis = {
-  entrada: ['Feedback Day 2x por semana', 'Grupo de suporte GT', 'Fatura da Identidade todo ciclo'],
-  preto: ['Resposta do coach em até 12h', 'SOS ilimitado', 'Acesso antes a lançamentos'],
-  fosco: ['1 aula presencial com a Thaila por trimestre', 'Círculo Fosco: encontro trimestral, 20 vagas', 'Presente de renovação'],
-};
 export interface Config {
   whatsapp: string | null; niveis: RegraNivel[]; lema: string; versao_termo: string;
   mostrar_calorias: boolean; beneficios: BeneficiosNiveis;
@@ -49,7 +43,7 @@ function demoInicial() {
   return {
     logado: false,
     coach: false,
-    config: { whatsapp: WHATSAPP_GT_PADRAO, niveis: NIVEIS_PADRAO, lema: 'Um dia sim. Dois nunca.', versao_termo: '2027-01', mostrar_calorias: true, beneficios: BENEFICIOS_RASCUNHO } as Config,
+    config: { whatsapp: WHATSAPP_GT_PADRAO, niveis: NIVEIS_PADRAO, lema: 'Um dia sim. Dois nunca.', versao_termo: '2027-01', mostrar_calorias: true, beneficios: { entrada: [], preto: [], fosco: [] } } as Config,
     consentiu: false,
     aluno: { id: 'demo', treinador_id: 'gt', nome: 'Ana Exemplo', tema: 'ela' as Tema, plano: 'trimestral' as Plano, dia_vencimento: 10, inicio: somarDias(hoje, -155), fim_plano: somarDias(hoje, 8), pago_ate: somarDias(hoje, 20), status: 'ativa' as const },
     checkins,
@@ -84,7 +78,8 @@ const demo = demoInicial();
 // ---------- API ----------
 export async function estaLogado(): Promise<boolean> {
   if (!supabase) return demo.logado;
-  const { data } = await supabase.auth.getSession();
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new ErroApp('Não consegui verificar seu login. Verifique a internet e tente de novo.');
   return !!data.session;
 }
 
@@ -125,26 +120,44 @@ export async function meuAluno(): Promise<Aluno | null> {
 
 export const CONFIG_PADRAO: Config = {
   whatsapp: WHATSAPP_GT_PADRAO, niveis: NIVEIS_PADRAO, lema: 'Um dia sim. Dois nunca.',
-  versao_termo: '2027-01', mostrar_calorias: true, beneficios: BENEFICIOS_RASCUNHO,
+  versao_termo: '2026-12', mostrar_calorias: true,
+  // Sem benefício salvo pelo coach, nenhum benefício é prometido à aluna.
+  beneficios: { entrada: [], preto: [], fosco: [] },
 };
+
+/** Níveis vindos do banco, validados: json malformado cai no padrão em vez de quebrar a tela. */
+export function niveisValidos(bruto: unknown): RegraNivel[] {
+  if (!Array.isArray(bruto)) return NIVEIS_PADRAO;
+  const ids: NivelId[] = ['entrada', 'preto', 'fosco'];
+  const limpos = bruto.filter((n): n is RegraNivel => !!n && typeof n === 'object'
+    && ids.includes((n as RegraNivel).id)
+    && Number.isFinite((n as RegraNivel).meses) && (n as RegraNivel).meses >= 0
+    && Number.isFinite((n as RegraNivel).taxa) && (n as RegraNivel).taxa >= 0 && (n as RegraNivel).taxa <= 1);
+  const unicos = ids.map(id => limpos.find(n => n.id === id)).filter((n): n is RegraNivel => !!n);
+  return unicos.length === 3 ? unicos : NIVEIS_PADRAO;
+}
+
+export function beneficiosValidos(bruto: unknown): BeneficiosNiveis {
+  const ben = (bruto ?? {}) as Partial<BeneficiosNiveis>;
+  const lista = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : []);
+  return { entrada: lista(ben.entrada), preto: lista(ben.preto), fosco: lista(ben.fosco) };
+}
 
 /** Config como a aluna lê (whatsapp, calorias, benefícios). Preços de planos NÃO ficam aqui: são coach-only. */
 export async function minhaConfig(treinadorId: string): Promise<Config> {
   if (!supabase) return demo.config;
-  const { data } = await supabase.from('config_treinador')
+  const { data, error } = await supabase.from('config_treinador')
     .select('whatsapp,niveis,lema,versao_termo,mostrar_calorias,beneficios').eq('treinador_id', treinadorId).maybeSingle();
+  if (error) throw new ErroApp('Não consegui carregar as configurações da GT. Verifique a internet e tente de novo.');
   if (!data) return CONFIG_PADRAO;
-  const ben = (data.beneficios ?? {}) as Partial<BeneficiosNiveis>;
   return {
-    ...CONFIG_PADRAO, ...data,
     whatsapp: data.whatsapp || WHATSAPP_GT_PADRAO,
+    niveis: niveisValidos(data.niveis),
+    lema: typeof data.lema === 'string' && data.lema ? data.lema : CONFIG_PADRAO.lema,
+    versao_termo: typeof data.versao_termo === 'string' && data.versao_termo ? data.versao_termo : CONFIG_PADRAO.versao_termo,
     mostrar_calorias: data.mostrar_calorias !== false,
-    beneficios: {
-      entrada: Array.isArray(ben.entrada) ? ben.entrada : BENEFICIOS_RASCUNHO.entrada,
-      preto: Array.isArray(ben.preto) ? ben.preto : BENEFICIOS_RASCUNHO.preto,
-      fosco: Array.isArray(ben.fosco) ? ben.fosco : BENEFICIOS_RASCUNHO.fosco,
-    },
-  } as Config;
+    beneficios: beneficiosValidos(data.beneficios),
+  };
 }
 
 /** Só demo: o painel do coach edita a mesma config que a aluna lê. */
@@ -156,22 +169,49 @@ export function demoSalvarDescontos(d: DescontoAluno[]): void { demo.descontos =
 
 /** Desconto do próprio aluno (RLS: só o dele), para avisar na Fatura. Sem exibir preço do plano. */
 export async function meuDesconto(alunoId: string): Promise<DescontoAluno | null> {
-  if (!supabase) return demo.descontos.find(d => d.aluno_id === alunoId) ?? null;
-  const { data } = await supabase.from('descontos_aluno')
-    .select('id,aluno_id,tipo,valor,motivo,obs,validade').eq('aluno_id', alunoId).maybeSingle();
-  return (data as DescontoAluno | null) ?? null;
+  if (!supabase) {
+    const d = demo.descontos.find(x => x.aluno_id === alunoId);
+    return d ? { ...d, motivo: null, obs: null } : null;
+  }
+  // RPC da migration 0008: devolve só tipo/valor/validade. Motivo e obs são internos do coach.
+  const rpc = await supabase.rpc('meu_desconto');
+  if (!rpc.error) {
+    const linha = Array.isArray(rpc.data) ? rpc.data[0] : rpc.data;
+    return linha ? { ...(linha as DescontoAluno), motivo: null, obs: null } : null;
+  }
+  // Banco ainda sem a 0008: lê a tabela sem pedir motivo/obs.
+  const { data, error } = await supabase.from('descontos_aluno')
+    .select('id,aluno_id,tipo,valor,validade').eq('aluno_id', alunoId).maybeSingle();
+  if (error) throw new ErroApp('Não consegui carregar seu desconto.');
+  return data ? { ...(data as DescontoAluno), motivo: null, obs: null } : null;
+}
+
+/** Planos que aparecem na renovação (toggle do painel), sem preços. Sem a 0008, todos aparecem. */
+export async function planosQueAparecemNaRenovacao(): Promise<Plano[] | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('planos_renovacao');
+  if (error || !Array.isArray(data)) return null;
+  return (data as Array<{ plano: Plano; aparece_renovacao: boolean }>)
+    .filter(r => r.aparece_renovacao).map(r => r.plano);
 }
 
 export async function meusCheckins(alunoId: string): Promise<Checkin[]> {
   if (!supabase) return [...demo.checkins].sort((a, b) => b.data.localeCompare(a.data));
   const { data, error } = await supabase.from('checkins')
     .select('data,treino,dieta,sono,energia,peso,treinos_semana,texto,resposta_coach')
-    .eq('aluno_id', alunoId).order('data', { ascending: false }).limit(200);
+    .eq('aluno_id', alunoId).order('data', { ascending: false }).limit(1000);
   if (error) throw new ErroApp('Não consegui carregar seus Feedback Days.');
   return (data ?? []) as Checkin[];
 }
 
+export const PESO_MIN = 30;
+export const PESO_MAX = 300;
+export function pesoValido(peso: number | null): boolean {
+  return peso === null || (Number.isFinite(peso) && peso >= PESO_MIN && peso <= PESO_MAX);
+}
+
 export async function enviarCheckin(aluno: Aluno, c: NovoCheckin): Promise<void> {
+  if (!pesoValido(c.peso)) throw new ErroApp(`Confira o peso: use um valor entre ${PESO_MIN} e ${PESO_MAX} kg, ou deixe vazio.`);
   const data = hojeLocal();
   if (!supabase) {
     demo.checkins = demo.checkins.filter(x => x.data !== data).concat({ ...c, data });
@@ -186,7 +226,8 @@ export async function enviarCheckin(aluno: Aluno, c: NovoCheckin): Promise<void>
 
 export async function meusTreinos(alunoId: string): Promise<Data[]> {
   if (!supabase) return [...demo.treinos];
-  const { data } = await supabase.from('treinos').select('data').eq('aluno_id', alunoId).order('data', { ascending: false }).limit(400);
+  const { data, error } = await supabase.from('treinos').select('data').eq('aluno_id', alunoId).order('data', { ascending: false }).limit(1000);
+  if (error) throw new ErroApp('Não consegui carregar seus treinos marcados.');
   return (data ?? []).map((r: { data: Data }) => r.data);
 }
 
@@ -206,8 +247,24 @@ export async function marcarTreinoHoje(aluno: Aluno): Promise<boolean> {
 
 export async function jaConsentiu(aluno: Aluno, versao: string): Promise<boolean> {
   if (!supabase) return demo.consentiu;
-  const { data } = await supabase.from('consentimentos').select('id').eq('aluno_id', aluno.id).eq('versao_termo', versao).limit(1);
+  const comRevogacao = await supabase.from('consentimentos').select('id')
+    .eq('aluno_id', aluno.id).eq('versao_termo', versao).is('revogado_em', null).limit(1);
+  if (!comRevogacao.error) return !!comRevogacao.data?.length;
+  // Banco ainda sem a coluna revogado_em (migration 0008).
+  const { data, error } = await supabase.from('consentimentos').select('id')
+    .eq('aluno_id', aluno.id).eq('versao_termo', versao).limit(1);
+  if (error) throw new ErroApp('Não consegui verificar seu consentimento.');
   return !!data?.length;
+}
+
+/** Retira o consentimento: o app volta a pedir o termo e para de tratar dados de saúde até novo aceite. */
+export async function revogarConsentimento(aluno: Aluno): Promise<void> {
+  if (!supabase) { demo.consentiu = false; return; }
+  const { data, error } = await supabase.from('consentimentos')
+    .update({ revogado_em: new Date().toISOString() })
+    .eq('aluno_id', aluno.id).is('revogado_em', null).select('id');
+  if (error) throw new ErroApp('Não consegui registrar a retirada do consentimento. Confira se a migration 0008 já rodou no Supabase ou fale com a equipe.');
+  if (!data?.length) throw new ErroApp('Nenhum consentimento ativo encontrado para retirar.');
 }
 
 export async function registrarConsentimento(aluno: Aluno, versao: string): Promise<void> {
@@ -236,10 +293,11 @@ export async function meusEnviosFotos(alunoId: string): Promise<EnvioFotos[]> {
     .select('id,data,peso,observacao,status,resposta_coach,foto_frente,foto_lado,foto_costas').eq('aluno_id', alunoId).order('criado_em', { ascending: false }).limit(24);
   if (error) throw new ErroApp('Não consegui carregar seus envios de fotos.');
   const linhas = (data ?? []) as Array<EnvioFotos & { foto_frente: string; foto_lado: string; foto_costas: string }>;
-  const caminhos = linhas.slice(0, 8).flatMap(v => [v.foto_frente, v.foto_lado, v.foto_costas]).filter(Boolean);
+  const caminhos = linhas.flatMap(v => [v.foto_frente, v.foto_lado, v.foto_costas]).filter(Boolean);
   const mapa = new Map<string, string>();
   if (caminhos.length) {
-    const { data: urls } = await supabase.storage.from(BUCKET).createSignedUrls(caminhos, 3600);
+    const { data: urls, error: erroUrls } = await supabase.storage.from(BUCKET).createSignedUrls(caminhos, 900);
+    if (erroUrls) throw new ErroApp('Não consegui gerar os links temporários das suas fotos.');
     for (const u of urls ?? []) if (u.path && u.signedUrl) mapa.set(u.path, u.signedUrl);
   }
   return linhas.map(({ foto_frente, foto_lado, foto_costas, ...v }) => ({
@@ -263,6 +321,7 @@ export async function minhasEtapas(alunoId: string): Promise<EtapaAluno[]> {
 
 /** Sobe as 3 fotos para a pasta privada do aluno e registra o envio. Se algo falhar, apaga o que subiu. */
 export async function enviarFotos(aluno: Aluno, fotos: Record<Pose, FotoEscolhida>, peso: number | null, observacao: string | null): Promise<void> {
+  if (!pesoValido(peso)) throw new ErroApp(`Confira o peso: use um valor entre ${PESO_MIN} e ${PESO_MAX} kg, ou deixe vazio.`);
   const envioId = novoId();
   if (!supabase) {
     demo.envios.push({ id: envioId, data: hojeLocal(), peso, observacao, status: 'pendente', resposta_coach: null });
@@ -287,7 +346,12 @@ export async function enviarFotos(aluno: Aluno, fotos: Record<Pose, FotoEscolhid
     if (error) throw error;
   } catch {
     const enviados = Object.values(caminhos);
-    if (enviados.length) await supabase.storage.from(BUCKET).remove(enviados);
+    if (enviados.length) {
+      const { error: erroLimpeza } = await supabase.storage.from(BUCKET).remove(enviados);
+      if (erroLimpeza) {
+        throw new ErroApp('Não consegui enviar as fotos e a limpeza das fotos parciais falhou. Avise a equipe GT para apagar o envio incompleto da sua pasta.');
+      }
+    }
     throw new ErroApp('Não consegui enviar as fotos. Verifique a internet e tente de novo.');
   }
 }
@@ -296,29 +360,33 @@ export async function enviarFotos(aluno: Aluno, fotos: Record<Pose, FotoEscolhid
 /** true se o login atual é de um coach (Gabriel, Thaila). */
 export async function souCoach(): Promise<boolean> {
   if (!supabase) return demo.coach;
-  const { data: u } = await supabase.auth.getUser();
+  const { data: u, error: erroUser } = await supabase.auth.getUser();
+  if (erroUser) throw new ErroApp('Não consegui verificar seu login. Verifique a internet e tente de novo.');
   if (!u.user) return false;
-  const { data } = await supabase.from('coaches').select('user_id').eq('user_id', u.user.id).maybeSingle();
+  const { data, error } = await supabase.from('coaches').select('user_id').eq('user_id', u.user.id).maybeSingle();
+  if (error) throw new ErroApp('Não consegui verificar seu acesso de coach.');
   return !!data;
 }
 
 /** Só no modo demonstração: entra direto no painel do coach. */
 export function demoEntrarComoCoach(): void { demo.logado = true; demo.coach = true; }
 
-/** Links temporários (1 hora) das fotos do último envio do aluno, para usar como foto guia. */
+/** Links temporários (15 minutos) das fotos do último envio do aluno, para usar como foto guia. */
 export async function ultimasFotos(alunoId: string): Promise<Record<Pose, string | null> | null> {
   if (!supabase) return null;
-  const { data } = await supabase.from('envios_fotos').select('foto_frente,foto_lado,foto_costas')
+  const { data, error } = await supabase.from('envios_fotos').select('foto_frente,foto_lado,foto_costas')
     .eq('aluno_id', alunoId).order('criado_em', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new ErroApp('Não consegui carregar sua foto guia.');
   if (!data) return null;
   const caminhos = [data.foto_frente, data.foto_lado, data.foto_costas] as string[];
-  const { data: urls } = await supabase.storage.from(BUCKET).createSignedUrls(caminhos, 3600);
+  const { data: urls, error: erroUrls } = await supabase.storage.from(BUCKET).createSignedUrls(caminhos, 900);
+  if (erroUrls) throw new ErroApp('Não consegui gerar o link temporário da foto guia.');
   const u = (i: number) => urls?.find(x => x.path === caminhos[i])?.signedUrl ?? null;
   return { frente: u(0), lado: u(1), costas: u(2) };
 }
 
 // ---------- Fale com a GT: pedidos ----------
-/** Registra o pedido (aparece no painel do coach) antes de abrir o WhatsApp. */
+/** Registra o pedido no painel do coach. Quem chama abre o WhatsApp sem depender disto. */
 export async function registrarPedido(aluno: Aluno, tipo: TipoPedido, opcoes: Record<string, string | string[]>, texto: string | null): Promise<void> {
   if (!supabase) {
     demo.pedidos.push({ id: novoId(), tipo, opcoes, texto, status: 'pendente', criado_em: new Date().toISOString() });
@@ -397,8 +465,9 @@ export const PREFS_NOTIFICACAO_PADRAO: PreferenciasNotificacao = { ativo: true, 
 
 export async function minhasPreferenciasNotificacao(alunoId: string): Promise<PreferenciasNotificacao> {
   if (!supabase) return { ...demo.prefsNotificacao, dias: [...demo.prefsNotificacao.dias] };
-  const { data } = await supabase.from('preferencias_notificacao')
+  const { data, error } = await supabase.from('preferencias_notificacao')
     .select('ativo,dias,hora,minuto').eq('aluno_id', alunoId).maybeSingle();
+  if (error) throw new ErroApp('Não consegui carregar suas preferências de lembrete.');
   return data ? (data as PreferenciasNotificacao) : PREFS_NOTIFICACAO_PADRAO;
 }
 
@@ -433,7 +502,22 @@ export async function excluirMinhaConta(): Promise<void> {
     demo.protocolosSos = []; demo.tokenPush = null;
     return;
   }
-  const { error } = await supabase.functions.invoke('excluir-conta', { body: { confirmar: 'EXCLUIR' } });
-  if (error) throw new ErroApp('Não consegui excluir agora. Tente de novo ou fale com a equipe pelo WhatsApp.');
+  const { data, error } = await supabase.functions.invoke('excluir-conta', { body: { confirmar: 'EXCLUIR' } });
+  if (error) {
+    // Distingue função ainda não publicada de erro de verdade, sem fingir que excluiu.
+    const ctx = (error as { context?: Response }).context;
+    let detalhe = '';
+    try { detalhe = ctx ? ((await ctx.clone().json()) as { erro?: string }).erro ?? '' : ''; } catch { /* corpo não-JSON */ }
+    if (ctx?.status === 404 || /not found|failed to send|fetch/i.test(error.message)) {
+      throw new ErroApp('A exclusão automática ainda não está publicada no servidor. Nada foi apagado. Fale com a equipe GT pelo WhatsApp para excluir sua conta e seus dados.');
+    }
+    throw new ErroApp(detalhe || 'Não consegui excluir agora. Nada foi apagado. Tente de novo ou fale com a equipe pelo WhatsApp.');
+  }
+  if (!data?.ok) throw new ErroApp('O servidor não confirmou a exclusão. Nada foi apagado. Fale com a equipe GT pelo WhatsApp.');
   await supabase.auth.signOut().catch(() => undefined);
+}
+
+/** Melhor esforço: nunca lança. true = pedido gravado no painel; false = só o WhatsApp levou a mensagem. */
+export async function registrarPedidoMelhorEsforco(aluno: Aluno, tipo: TipoPedido, opcoes: Record<string, string | string[]>, texto: string | null): Promise<boolean> {
+  try { await registrarPedido(aluno, tipo, opcoes, texto); return true; } catch { return false; }
 }

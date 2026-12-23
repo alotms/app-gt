@@ -15,7 +15,9 @@ export default function Alunos() {
   const [p, setP] = useState<Panorama | null>(null);
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('Ativos');
-  useFocusEffect(useCallback(() => { panorama().then(setP).catch(() => {}); }, []));
+  const [erro, setErro] = useState<string | null>(null);
+  const carregar = useCallback(() => { setErro(null); panorama().then(setP).catch(e => setErro((e as Error).message)); }, []);
+  useFocusEffect(carregar);
   const c = app.cores;
 
   const lista = (p?.alunos ?? []).map(a => resumir(a, p!.checkins)).filter(r => {
@@ -39,8 +41,9 @@ export default function Alunos() {
         <View style={{ flexBasis: 180, flexGrow: 0 }}><Botao titulo="+ Novo aluno" onPress={() => router.push('/coach/cadastro')} /></View>
       </View>
       <Chips opcoes={FILTROS} valor={filtro} onChange={setFiltro} />
+      {erro ? <><Texto>{erro}</Texto><Botao titulo="Tentar de novo" tipo="secundario" onPress={carregar} /></> : null}
       <View style={{ backgroundColor: c.cartao, borderRadius: 16, paddingHorizontal: 14, paddingBottom: 4 }}>
-        <Texto mudo tamanho={13} style={{ paddingVertical: 10 }}>{p ? `${lista.length} aluno${lista.length === 1 ? '' : 's'}` : 'Carregando…'}</Texto>
+        <Texto mudo tamanho={13} style={{ paddingVertical: 10 }}>{p ? `${lista.length} aluno${lista.length === 1 ? '' : 's'}` : erro ? 'Não carregou' : 'Carregando…'}</Texto>
         {lista.length ? lista.map(r => (
           <Linha key={r.aluno.id} titulo={r.aluno.nome} cor={COR_RISCO[r.risco.faixa]}
             sub={`${r.aluno.plano} · ${brl(valorEfetivo(r.aluno, p!.descontos))} · ${r.ultimo ? `último feedback há ${r.diasSemFeedback} dia${r.diasSemFeedback === 1 ? '' : 's'}` : 'nunca enviou feedback'}${r.diasAtraso ? ` · ${r.diasAtraso} dias em atraso` : ''}${r.aluno.user_id === null ? ' · ainda não ativou o app' : ''}`}

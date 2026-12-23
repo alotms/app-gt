@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '../../lib/contexto.tsx';
-import { meuDesconto, meusPagamentos, registrarPedido, WHATSAPP_GT_PADRAO, type DescontoAluno, type PagamentoAluno } from '../../lib/dados.ts';
+import { meuDesconto, meusPagamentos, planosQueAparecemNaRenovacao, registrarPedidoMelhorEsforco, WHATSAPP_GT_PADRAO, type DescontoAluno, type PagamentoAluno } from '../../lib/dados.ts';
 import { DURACAO_MESES, diasEntre, etapaDaRegua, linkWhatsApp, primeiroNome, type Data, type Plano } from '../../regras/regras.ts';
 import { Botao, Carregando, Cartao, SeloNivel, Tela, Texto, Titulo, n1 } from '../../ui/base.tsx';
 
@@ -34,17 +34,26 @@ export default function TelaFatura() {
   const [escolhido, setEscolhido] = useState<Plano | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [erroCarga, setErroCarga] = useState<string | null>(null);
+  const [planosVisiveis, setPlanosVisiveis] = useState<Plano[] | null>(null);
+  const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
     if (!a) return;
-    meusPagamentos(a.id).then(setPagamentos).catch(() => {});
-    meuDesconto(a.id).then(setDesconto).catch(() => {});
-  }, [a?.id]);
+    meusPagamentos(a.id).then(setPagamentos).catch(e => setErroCarga((e as Error).message));
+    meuDesconto(a.id).then(setDesconto).catch(e => setErroCarga((e as Error).message));
+    planosQueAparecemNaRenovacao().then(setPlanosVisiveis).catch(() => setPlanosVisiveis(null));
+  }, [a?.id, recarga]);
 
   if (!r || !a) return <Carregando />;
   const hoje = r.hoje;
   const fimEm = a.fim_plano ? diasEntre(hoje, a.fim_plano) : null;
-  const mostrarRenovacao = fimEm !== null && fimEm <= 15;
+  const pagoEm = a.pago_ate ? diasEntre(hoje, a.pago_ate) : null;
+  // Mensal/presencial (sem fim distante) também vê renovação: perto do vencimento ou sempre que quiser antecipar.
+  const mostrarRenovacao = (fimEm !== null && fimEm <= 15)
+    || (pagoEm !== null && pagoEm <= 15)
+    || a.plano === 'mensal' || a.plano === 'presencial';
+  const planosRenovacao = PLANOS.filter(pl => planosVisiveis === null || planosVisiveis.includes(pl));
   const regua = textoRegua(a.pago_ate, hoje);
   const fraseSaldo = r.saldo >= 80 ? 'Ciclo de identidade construída.'
     : r.saldo >= 55 ? 'Base sólida. O próximo ciclo é de consolidar.'
@@ -53,13 +62,18 @@ export default function TelaFatura() {
   async function renovar() {
     if (!escolhido || !a || !r) return;
     setOcupado(true); setAviso(null);
-    try {
-      await registrarPedido(a, 'renovacao', { plano: escolhido }, null);
-      const msg = `Oi, equipe GT! Sou ${primeiroNome(a.nome)} e quero renovar no plano ${NOME_PLANO[escolhido].toLowerCase()}. `
-        + `Estou no nível ${r.nomeNivel}, com ${r.saldo} pts neste ciclo e sequência de ${r.sequencia} semanas. Podem me passar os valores e as formas de pagamento?`;
-      try { await Linking.openURL(linkWhatsApp(app.config?.whatsapp ?? WHATSAPP_GT_PADRAO, msg)); } catch { /* pedido já registrado */ }
-      setAviso('Pedido de renovação registrado — já aparece no painel da equipe. Agora é só confirmar o envio no WhatsApp.');
-    } catch (e) { setAviso((e as Error).message); }
+    const msg = `Oi, equipe GT! Sou ${primeiroNome(a.nome)} e quero renovar no plano ${NOME_PLANO[escolhido].toLowerCase()}. `
+      + `Estou no nível ${r.nomeNivel}, com ${r.saldo} pts neste ciclo e sequência de ${r.sequencia} semanas. Podem me passar os valores e as formas de pagamento?`;
+    // WhatsApp independente do banco: grava em paralelo, melhor esforço.
+    const registro = registrarPedidoMelhorEsforco(a, 'renovacao', { plano: escolhido }, null);
+    let abriu = true;
+    try { await Linking.openURL(linkWhatsApp(app.config?.whatsapp ?? WHATSAPP_GT_PADRAO, msg)); } catch { abriu = false; }
+    const gravou = await registro;
+    setAviso(
+      abriu && gravou ? 'Pedido de renovação registrado no painel da equipe e WhatsApp aberto — é só confirmar o envio por lá.'
+      : abriu ? 'WhatsApp aberto com seu pedido de renovação — é só confirmar o envio. O registro no painel falhou agora.'
+      : gravou ? 'Pedido de renovação registrado no painel da equipe. Não consegui abrir o WhatsApp neste aparelho.'
+      : 'Não consegui abrir o WhatsApp nem registrar o pedido. Verifique a internet e tente de novo.');
     setOcupado(false);
   }
 
@@ -76,6 +90,13 @@ export default function TelaFatura() {
         <Texto mudo tamanho={14}>{fraseSaldo}</Texto>
         <SeloNivel id={r.nivel.id} nome={r.nomeNivel} />
       </Cartao>
+
+      {erroCarga ? (
+        <Cartao style={{ borderWidth: 1, borderColor: '#ff6b6b' }}>
+          <Texto tamanho={14}>{erroCarga}</Texto>
+          <Botao titulo="Tentar de novo" tipo="secundario" onPress={() => setRecarga(v => v + 1)} />
+        </Cartao>
+      ) : null}
 
       <Cartao>
         <Linha rotulo="Feedback Days enviados" valor={`${r.enviados} de ${r.previstos} (${Math.round(r.taxa * 100)}%)`} />
@@ -112,14 +133,16 @@ export default function TelaFatura() {
 
       {mostrarRenovacao && (
         <Cartao>
-          <Titulo tamanho={26}>{fimEm !== null && fimEm < 0 ? 'Seu plano terminou' : `Seu plano termina em ${fimEm} ${fimEm === 1 ? 'dia' : 'dias'}`}</Titulo>
+          <Titulo tamanho={26}>{fimEm !== null && fimEm < 0 ? 'Seu plano terminou'
+            : fimEm !== null && fimEm <= 15 ? `Seu plano termina em ${fimEm} ${fimEm === 1 ? 'dia' : 'dias'}`
+            : 'Renovar seu plano'}</Titulo>
           <Texto mudo tamanho={14}>
             {r.nomeProximo
               ? `Renovando, você mantém o que construiu e segue rumo ao ${r.nomeProximo}.`
               : 'Renovando, você mantém o Fosco e tudo o que construiu.'}
           </Texto>
           <Texto forte tamanho={15}>Escolha como quer renovar</Texto>
-          {PLANOS.map(pl => {
+          {planosRenovacao.map(pl => {
             const sel = escolhido === pl;
             return (
               <Pressable key={pl} accessibilityRole="button" accessibilityState={{ selected: sel }} onPress={() => setEscolhido(pl)}
@@ -135,9 +158,10 @@ export default function TelaFatura() {
               </Pressable>
             );
           })}
+          {planosRenovacao.length === 0 ? <Texto mudo tamanho={14}>Fale com a equipe no WhatsApp para renovar.</Texto> : null}
           <Botao
-            titulo={escolhido ? `Quero renovar no ${NOME_PLANO[escolhido].toLowerCase()}` : 'Escolha um plano para renovar'}
-            onPress={renovar} ocupado={ocupado} desativado={!escolhido}
+            titulo={escolhido && planosRenovacao.includes(escolhido) ? `Quero renovar no ${NOME_PLANO[escolhido].toLowerCase()}` : 'Escolha um plano para renovar'}
+            onPress={renovar} ocupado={ocupado} desativado={!escolhido || !planosRenovacao.includes(escolhido)}
           />
           {aviso ? <Texto mudo tamanho={14}>{aviso}</Texto> : null}
         </Cartao>

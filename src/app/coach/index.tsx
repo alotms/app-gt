@@ -14,12 +14,17 @@ export default function Hoje() {
   const app = useApp();
   const [p, setP] = useState<Panorama | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const carregar = useCallback(() => { panorama().then(setP).catch(e => setErro((e as Error).message)); }, []);
+  const carregar = useCallback(() => { setErro(null); panorama().then(setP).catch(e => setErro((e as Error).message)); }, []);
+  const [aviso, setAviso] = useState<string | null>(null);
   useFocusEffect(carregar);
 
   const hoje = hojeLocal();
   const data = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Campo_Grande' }).format(new Date());
-  if (!p) return <PaginaCoach titulo="Hoje"><Texto mudo>{erro ?? 'Carregando…'}</Texto></PaginaCoach>;
+  if (!p) return (
+    <PaginaCoach titulo="Hoje">
+      {erro ? <><Texto>{erro}</Texto><Botao titulo="Tentar de novo" tipo="secundario" onPress={carregar} /></> : <Texto mudo>Carregando…</Texto>}
+    </PaginaCoach>
+  );
 
   const ativos = p.alunos.filter(a => a.status === 'ativa');
   const res = ativos.map(a => resumir(a, p.checkins));
@@ -35,6 +40,7 @@ export default function Hoje() {
   return (
     <PaginaCoach titulo="Hoje">
       <Texto mudo>{data}</Texto>
+      {aviso ? <Texto tamanho={14}>{aviso}</Texto> : null}
       <Grade base={160}>
         <Numero rotulo="Alunos ativos" valor={String(ativos.length)} />
         <Numero rotulo="Receita mensal prevista" valor={brl(ativos.reduce((s, a) => s + valorEfetivo(a, p.descontos, hoje), 0))} />
@@ -50,8 +56,8 @@ export default function Hoje() {
                 sub={[Object.entries(x.opcoes).map(([k, v]) => `${k}: ${String(v)}`).join(' · '), x.texto].filter(Boolean).join(' — ')}
                 onPress={() => abrir(x.aluno_id)} />
               <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 8 }}>
-                <View style={{ flex: 1 }}><Botao titulo="WhatsApp" tipo="secundario" onPress={() => { const a = p.alunos.find(y => y.id === x.aluno_id); Linking.openURL(linkWhatsApp(a?.whatsapp, `Oi, ${primeiroNome(nome(x.aluno_id))}! Vi seu pedido no App GT.`)); }} /></View>
-                <View style={{ flex: 1 }}><Botao titulo="Resolvido" onPress={async () => { await mudarPedido(x.id, 'resolvido'); carregar(); }} /></View>
+                <View style={{ flex: 1 }}><Botao titulo="WhatsApp" tipo="secundario" onPress={() => { const a = p.alunos.find(y => y.id === x.aluno_id); if (!a?.whatsapp) { setAviso(`${nome(x.aluno_id)} não tem WhatsApp cadastrado. Edite o cadastro para adicionar.`); return; } Linking.openURL(linkWhatsApp(a.whatsapp, `Oi, ${primeiroNome(nome(x.aluno_id))}! Vi seu pedido no App GT.`)).catch(() => setAviso('Não consegui abrir o WhatsApp neste aparelho.')); }} /></View>
+                <View style={{ flex: 1 }}><Botao titulo="Resolvido" onPress={async () => { try { await mudarPedido(x.id, 'resolvido'); carregar(); } catch (e) { setAviso((e as Error).message); } }} /></View>
               </View>
             </View>
           )) : <Vazio texto="Nenhum pedido pendente." />}

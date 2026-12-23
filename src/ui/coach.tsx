@@ -5,7 +5,7 @@ import { router, usePathname } from 'expo-router';
 import { useApp } from '../lib/contexto.tsx';
 import { sair } from '../lib/dados.ts';
 import { FONTES } from '../lib/tema.ts';
-import { Texto, Titulo } from './base.tsx';
+import { BannerDemo, ErroComRetry, Texto, Titulo } from './base.tsx';
 import { scoreDeRisco, etapaDaRegua, diasEntre, hojeLocal, type FaixaRisco, type Risco } from '../regras/regras.ts';
 import type { AlunoCoach, CheckinCoach } from '../lib/dados-coach.ts';
 
@@ -61,6 +61,8 @@ export function PaginaCoach({ children, titulo }: { children: ReactNode; titulo:
       </View>
       <ScrollView keyboardShouldPersistTaps="handled">
         <View style={{ width: '100%', maxWidth: 1000, alignSelf: 'center', padding: 16, paddingBottom: 48, gap: 14 }}>
+          <BannerDemo />
+          {app.erro ? <ErroComRetry mensagem={app.erro} onRetry={() => { void app.recarregar(); }} /> : null}
           <Titulo tamanho={36}>{titulo}</Titulo>
           {children}
         </View>
