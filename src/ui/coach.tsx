@@ -40,7 +40,9 @@ export function PaginaCoach({ children, titulo }: { children: ReactNode; titulo:
     <SafeAreaView style={{ flex: 1, backgroundColor: c.fundo }} edges={['top']}>
       <View style={{ borderBottomWidth: 1, borderBottomColor: c.linha, backgroundColor: '#0e0e0e' }}>
         <View style={{ width: '100%', maxWidth: 1000, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <Titulo tamanho={30}>Painel <Titulo tamanho={30} cor={c.destaque}>GT</Titulo></Titulo>
+          <Pressable onPress={() => router.navigate('/coach')} accessibilityRole="link" accessibilityLabel="Voltar para a página inicial do painel" style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Titulo tamanho={30}>Painel <Titulo tamanho={30} cor={c.destaque}>GT</Titulo></Titulo>
+          </Pressable>
           <View style={{ flexDirection: 'row', gap: 4 }}>
             {abas.map(([rota, nome]) => {
               const ativo = rota === '/coach' ? caminho === '/coach' : caminho.startsWith(rota);
